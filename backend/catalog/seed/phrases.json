@@ -1,0 +1,11 @@
+[
+  {"slug": "i-need-help", "text_en": "I need help", "text_hi": "मुझे मदद चाहिए", "situations": ["everyday", "clinic", "travel"]},
+  {"slug": "please-repeat-that", "text_en": "Please repeat that", "text_hi": "कृपया फिर से कहिए", "situations": ["everyday", "clinic", "travel"]},
+  {"slug": "please-write-it-down", "text_en": "Please write it down", "text_hi": "कृपया लिखकर दीजिए", "situations": ["everyday", "clinic", "travel"]},
+  {"slug": "i-dont-understand", "text_en": "I don't understand", "text_hi": "मुझे समझ नहीं आया", "situations": ["everyday", "clinic", "travel"]},
+  {"slug": "where-is-the-doctor", "text_en": "Where is the doctor?", "text_hi": "डॉक्टर कहाँ हैं?", "situations": ["clinic"]},
+  {"slug": "i-am-deaf", "text_en": "I am deaf", "text_hi": "मैं बधिर हूँ", "situations": ["everyday", "clinic", "travel"]},
+  {"slug": "please-speak-slowly", "text_en": "Please speak slowly", "text_hi": "कृपया धीरे बोलिए", "situations": ["everyday", "clinic", "travel"]},
+  {"slug": "thank-you", "text_en": "Thank you", "text_hi": "धन्यवाद", "situations": ["everyday"]},
+  {"slug": "emergency", "text_en": "I am deaf. Please type or write it down. If this is an emergency, call 112.", "text_hi": "मैं बधिर हूँ। कृपया टाइप करके या लिखकर बताइए। आपातकाल हो तो 112 पर कॉल करें।", "situations": ["everyday", "clinic", "travel"], "is_emergency": true}
+]

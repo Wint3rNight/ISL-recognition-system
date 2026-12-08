@@ -1,0 +1,20 @@
+{
+  "_note": "INCLUDE's 15 category names. Which sign sits in which category is a provisional grouping: check it against the dataset's own folders (<Category>/<Word>/) when they're available.",
+  "categories": [
+    {"slug": "greetings", "name_en": "Greetings", "name_hi": "अभिवादन", "signs": ["Alright", "Good afternoon", "Good evening", "Good morning", "Good night", "Hello", "How are you", "Pleased", "Thank you"]},
+    {"slug": "pronouns", "name_en": "Pronouns", "name_hi": "सर्वनाम", "signs": ["I", "It", "He", "She", "They", "We", "You", "You (plural)"]},
+    {"slug": "people", "name_en": "People", "name_hi": "लोग", "signs": ["Adult", "Baby", "Boy", "Brother", "Child", "Crowd", "Daughter", "Family", "Father", "Friend", "Girl", "Grandfather", "Grandmother", "Husband", "Man", "Mother", "Neighbour", "Parent", "Sister", "Son", "Team", "Wife", "Woman"]},
+    {"slug": "jobs", "name_en": "Jobs", "name_hi": "काम", "signs": ["Actor", "Artist", "Author", "Doctor", "Job", "King", "Lawyer", "Manager", "Patient", "Player", "Police", "President", "Priest", "Queen", "Reporter", "Secretary", "Soldier", "Student", "Teacher", "Waiter"]},
+    {"slug": "places", "name_en": "Places", "name_hi": "जगहें", "signs": ["Bank", "City", "Court", "Ground", "Hospital", "House", "India", "Library", "Location", "Market", "Office", "Park", "Restaurant", "School", "Store or shop", "Street or road", "Temple", "Train station", "University"]},
+    {"slug": "home", "name_en": "Home", "name_hi": "घर", "signs": ["Bag", "Ball", "Bathroom", "Bed", "Bedroom", "Book", "Box", "Card", "Chair", "Door", "Gift", "Key", "Kitchen", "Letter", "Lock", "Page", "Paint", "Paper", "Pen", "Pencil", "Photograph", "Soap", "Table", "Tool", "Window"]},
+    {"slug": "clothes", "name_en": "Clothes", "name_hi": "कपड़े", "signs": ["Clothing", "Dress", "Hat", "Pant", "Pocket", "Ring", "Shirt", "Shoes", "Skirt", "Suit", "T-shirt"]},
+    {"slug": "colours", "name_en": "Colours", "name_hi": "रंग", "signs": ["Black", "Blue", "Brown", "Colour", "Green", "Grey", "Orange", "Pink", "Red", "White", "Yellow"]},
+    {"slug": "animals", "name_en": "Animals", "name_hi": "जानवर", "signs": ["Animal", "Bird", "Cat", "Cow", "Dog", "Fish", "Horse", "Mouse"]},
+    {"slug": "transport", "name_en": "Transport", "name_hi": "यातायात", "signs": ["Bicycle", "Boat", "Bus", "Car", "Plane", "Train", "Train ticket", "Transportation", "Truck"]},
+    {"slug": "electronics", "name_en": "Electronics", "name_hi": "इलेक्ट्रॉनिक्स", "signs": ["Camera", "Cell phone", "Clock", "Computer", "Fan", "Lamp", "Laptop", "Radio", "Screen", "Telephone", "Television"]},
+    {"slug": "days-and-time", "name_en": "Days and time", "name_hi": "दिन और समय", "signs": ["Afternoon", "Evening", "Friday", "Hour", "Minute", "Monday", "Month", "Morning", "Night", "Saturday", "Second", "Sunday", "Thursday", "Time", "Today", "Tomorrow", "Tuesday", "Wednesday", "Week", "Year", "Yesterday"]},
+    {"slug": "seasons", "name_en": "Seasons", "name_hi": "मौसम", "signs": ["Fall", "Monsoon", "Season", "Spring", "Summer", "Winter"]},
+    {"slug": "describing-words", "name_en": "Describing words", "name_hi": "विशेषण", "signs": ["Alive", "Bad", "Beautiful", "Big, large", "Blind", "Cheap", "Clean", "Cold", "Cool", "Curved", "Dead", "Deaf", "Deep", "Dirty", "Dry", "Expensive", "Famous", "Fast", "Female", "Flat", "Good", "Happy", "Hard", "Healthy", "Heavy", "High", "Hot", "Light", "Long", "Loose", "Loud", "Low", "Male", "Mean", "Narrow", "New", "Nice", "Old", "Poor", "Quiet", "Rich", "Sad", "Shallow", "Short", "Sick", "Slow", "Small, little", "Soft", "Strong", "Tall", "Thick", "Thin", "Tight", "Ugly", "Warm", "Weak", "Wet", "Wide", "Young"]},
+    {"slug": "society", "name_en": "Society", "name_hi": "समाज", "signs": ["Attack", "Bill", "Death", "Dream", "Election", "Energy", "Exercise", "God", "Gun", "Marriage", "Medicine", "Money", "Newspaper", "Peace", "Price", "Race (ethnicity)", "Religion", "Science", "Sign", "Sport", "Technology", "War"]}
+  ]
+}
