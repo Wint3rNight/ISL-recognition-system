@@ -1,0 +1,18 @@
+{
+  "brand": "Ishaara",
+  "nav": { "home": "Home", "talk": "Talk", "learn": "Learn", "play": "Play", "community": "Community", "settings": "Settings" },
+  "skip": "Skip to content",
+  "emergency": { "open": "Emergency card" },
+  "pages": {
+    "home": "Say it to anyone.",
+    "talk": "Talk",
+    "quick": "Quick board",
+    "learn": "Dictionary",
+    "sign": "Sign",
+    "play": "Play",
+    "community": "Community",
+    "settings": "Settings",
+    "notFound": "This page doesn't exist."
+  },
+  "soon": "This part of Ishaara is being built."
+}
