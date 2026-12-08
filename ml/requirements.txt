@@ -6,4 +6,3 @@ numpy
 pandas
 scikit-learn
 tqdm
-Flask>=3.0

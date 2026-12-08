@@ -1,11 +1,12 @@
-# ===== Data & Model Artifacts =====
-data/raw/
-INCLUDE_50/
-data/processed/**/*.npy
-data_collection/data/
-models/*.pt
-web_app/uploads/*
-!web_app/uploads/.gitkeep
+# ===== Model: datasets, keypoints and weights stay off git =====
+ml/data/raw/
+ml/INCLUDE_50/
+ml/data/processed/**/*.npy
+ml/data_collection/data/
+ml/models/*.pt
+# The trained model the site runs (11 MB): kept in git so a server can load it.
+!ml/models/best_isl_include50.pt
+ml/wandb/
 *.MOV
 *.mov
 *.mp4
@@ -13,38 +14,44 @@ web_app/uploads/*
 *.mkv
 *.csv.bak
 
-# ===== Python =====
+# ===== Web app (web/) =====
+node_modules/
+web/dist/
+web/dev-dist/
+*.tsbuildinfo
+.vite/
+
+# ===== Backend (backend/) and model service (model_service/) =====
 __pycache__/
 *.py[cod]
-*.pyc
-*.pyo
 *.egg-info/
-dist/
-build/
-*.egg
-
-# ===== Virtual Environments =====
 .venv/
 venv/
-env/
+*.sqlite3
+backend/media/
+backend/staticfiles/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
 
-# ===== Environment & Secrets =====
+# ===== Secrets: keep the .example files, never the real ones =====
 .env
 .env.*
+!.env.example
 
-# ===== Experiment Tracking =====
-wandb/
-
-# ===== IDE & OS =====
+# ===== Editors and OS =====
 .claude/
 .vscode/
 .idea/
 ~$*
 *.swp
-*.swo
 *~
 Thumbs.db
 .DS_Store
-
-# ===== Jupyter =====
 .ipynb_checkpoints/
+
+# ===== Only for us: designs, prototypes, the old project's files, notes, tool folders =====
+docs/
+.superpowers/
+.remember/
+.review-diffs
