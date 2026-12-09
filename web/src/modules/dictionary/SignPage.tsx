@@ -6,6 +6,7 @@ import { useSceneShape } from '../../app/sceneContext'
 import { canSpeak, speak } from '../../app/speech'
 import { ApiError } from '../../core/api'
 import { Button, ButtonLink } from '../../ui/Button'
+import { PageTitle } from '../../ui/PageTitle'
 import { useSign } from './api'
 import { namesOf } from './names'
 
@@ -24,11 +25,13 @@ export default function SignPage() {
   useSceneShape('hand:rest', anchor)
 
   let content
+  let title = t('pages.dictionary')
   if (sign.data) {
     const { main, alt } = namesOf(sign.data, language)
     const category = sign.data.category
     // Placeholder data (from the dictionary's list) only has the names; the rest waits for the real answer.
     const full = !sign.isPlaceholderData
+    title = main.text
     content = (
       <>
         <h1 className="word" lang={main.lang} style={{ ['--len' as string]: main.text.length }}>
@@ -87,6 +90,7 @@ export default function SignPage() {
     )
   } else if (sign.isError) {
     const missing = sign.error instanceof ApiError && sign.error.status === 404
+    if (missing) title = t('pages.notFoundTitle')
     content = (
       <>
         <h1 className="section-title">{missing ? t('dictionary.notFound', { slug }) : t('dictionary.signError')}</h1>
@@ -115,6 +119,7 @@ export default function SignPage() {
 
   return (
     <div className="inner">
+      <PageTitle title={title} />
       <div className="entry">
         <div>
           <div ref={anchor} className="stage-frame sign-stage" role="img" aria-label={t('dictionary.stage')} />

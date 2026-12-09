@@ -18,6 +18,8 @@
 @layer base {
   html {
     -webkit-text-size-adjust: 100%;
+    /* The top bar covers the top of the window, so a control reached with Tab is scrolled clear of it. */
+    scroll-padding-top: 5.5rem;
   }
   body {
     margin: 0;
@@ -165,10 +167,21 @@
     display: inline-flex;
     align-items: center;
     gap: 0.5rem;
-    padding: 0 0.4rem;
+    min-height: 2.75rem;
+    padding: 0 0.7rem;
+    border: 0;
+    border-radius: 999px;
+    font: inherit;
     font-size: 0.92rem;
     font-weight: 540;
     white-space: nowrap;
+    color: inherit;
+    background: none;
+    cursor: pointer;
+    transition: background 0.25s;
+  }
+  .model-status:hover {
+    background: var(--btn);
   }
   .status-dot {
     width: 0.62rem;
@@ -178,13 +191,17 @@
     background: var(--c);
     box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.6);
   }
+  /* each state differs by shape as well as colour: full, half, hollow, small */
   .model-status[data-state='ready'] {
     --c: #2e9d5b;
   }
   .model-status[data-state='stub'] {
-    --c: #e0a23a;
+    --c: #c98a1e;
   }
-  /* unavailable is a hollow ring, so it differs by shape as well as colour */
+  .model-status[data-state='stub'] .status-dot {
+    background: linear-gradient(90deg, var(--c) 50%, transparent 50%);
+    box-shadow: inset 0 0 0 2px var(--c), 0 0 0 2px rgba(255, 255, 255, 0.6);
+  }
   .model-status[data-state='unavailable'] .status-dot {
     background: transparent;
     box-shadow: inset 0 0 0 2.5px #c8473b, 0 0 0 2px rgba(255, 255, 255, 0.6);
@@ -193,6 +210,7 @@
     --c: #8a90a8;
   }
   .model-status[data-state='checking'] .status-dot {
+    transform: scale(0.6);
     animation: pulse 1.2s ease-in-out infinite alternate;
   }
   /* the words only fit next to the seven sections on wide screens */
@@ -411,6 +429,14 @@
     font-size: clamp(2.4rem, 7vw, 6rem);
     line-height: 1.04;
     font-weight: 600;
+  }
+  .shown-other {
+    margin: 2.2rem 0 0;
+    max-width: 30ch;
+    font-size: clamp(1.4rem, 3.4vw, 2.6rem);
+    line-height: 1.15;
+    font-weight: 500;
+    opacity: 0.9;
   }
   .shown .btn {
     --btn: rgba(255, 255, 255, 0.14);
@@ -789,6 +815,9 @@
 
   /* Below 1000px the seven sections don't fit in the top bar, so they move to a bar at the bottom. */
   @media (max-width: 1000px) {
+    html {
+      scroll-padding-bottom: 6.5rem; /* the same for the tab bar at the bottom */
+    }
     .nav {
       display: none;
     }

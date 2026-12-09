@@ -1,6 +1,7 @@
 """Fills the catalog from a model's class list plus the seed files: one Sign per class name, each class mapped to its
-sign, the categories, and the quick-board phrases. Safe to run again: it only adds what's missing and never overwrites
-a name or category someone has edited."""
+sign, the categories, and the quick-board phrases. Safe to run again: it only adds what's missing. Anything already in
+the database (a category, a phrase, a model class and the sign it points to) is left as it is, even when the seed files
+say otherwise, so edits made in the admin survive."""
 
 import json
 from pathlib import Path
@@ -34,7 +35,7 @@ class Command(BaseCommand):
         category_of: dict[str, Category] = {}
         new_categories = 0
         for order, spec in enumerate(seed["categories"]):
-            category, created = Category.objects.update_or_create(
+            category, created = Category.objects.get_or_create(
                 slug=spec["slug"], defaults={"name_en": spec["name_en"], "name_hi": spec.get("name_hi", ""), "order": order}
             )
             new_categories += created
@@ -43,26 +44,26 @@ class Command(BaseCommand):
 
         new_signs = new_classes = 0
         uncategorised = []
+        known = set(ModelClass.objects.filter(model_name=model).values_list("class_index", flat=True))
         for index, raw in sorted(labels.items(), key=lambda item: int(item[0])):
+            # A class already in the database keeps the sign it points to, even if that sign's slug was renamed or the
+            # sign was removed on purpose.
+            if int(index) in known:
+                continue
             name = clean_label(raw)
             category = category_of.get(name.lower())
-            if category is None:
-                uncategorised.append(name)
             # Two labels that clean to the same name share one sign.
             sign, created = Sign.objects.get_or_create(slug=slugify(name), defaults={"name_en": name, "category": category})
             new_signs += created
-            if not created and sign.category is None and category is not None:
-                sign.category = category
-                sign.save(update_fields=["category", "updated"])
-            _, created = ModelClass.objects.update_or_create(
-                model_name=model, class_index=int(index), defaults={"raw_label": raw, "sign": sign}
-            )
-            new_classes += created
+            if created and category is None:
+                uncategorised.append(name)
+            ModelClass.objects.create(model_name=model, class_index=int(index), raw_label=raw, sign=sign)
+            new_classes += 1
 
         phrases = json.loads((SEED_DIR / "phrases.json").read_text(encoding="utf-8"))
         new_phrases = 0
         for order, spec in enumerate(phrases):
-            _, created = Phrase.objects.update_or_create(
+            _, created = Phrase.objects.get_or_create(
                 slug=spec["slug"],
                 defaults={
                     "text_en": spec["text_en"],

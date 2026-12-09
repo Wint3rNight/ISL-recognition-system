@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router'
 
 import { useSceneShape } from '../../app/sceneContext'
 import { Button } from '../../ui/Button'
+import { PageTitle } from '../../ui/PageTitle'
 import { Panel } from '../../ui/Panel'
 import { useCategories, useSigns } from './api'
 import { namesOf } from './names'
@@ -63,6 +64,11 @@ export default function DictionaryPage() {
 
   const signs = useSigns({ search: q, category })
   const categories = useCategories()
+  // "Try again" asks for both: the category filters failed along with the signs when the server was down.
+  const retry = () => {
+    void signs.refetch()
+    if (categories.isError) void categories.refetch()
+  }
   const anchor = useRef<HTMLDivElement>(null)
   useSceneShape('orb:2', anchor)
 
@@ -107,7 +113,7 @@ export default function DictionaryPage() {
     results = (
       <div className="state">
         <p>{t('dictionary.error')}</p>
-        <Button variant="primary" onClick={() => void signs.refetch()}>
+        <Button variant="primary" onClick={retry}>
           {t('dictionary.retry')}
         </Button>
       </div>
@@ -144,6 +150,7 @@ export default function DictionaryPage() {
 
   return (
     <div className="inner">
+      <PageTitle title={t('pages.dictionary')} />
       <div className="page-head">
         <div>
           <h1 className="section-title">{t('pages.dictionary')}</h1>

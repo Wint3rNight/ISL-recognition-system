@@ -3,6 +3,7 @@ import { Outlet, useLocation } from 'react-router'
 
 import i18n from '../i18n'
 import { Toaster } from '../ui/Toast'
+import { applySettings } from './applySettings'
 import { EmergencyCard } from './EmergencyCard'
 import { RouteFocus } from './RouteFocus'
 import { SceneLayer } from './SceneLayer'
@@ -20,13 +21,9 @@ export function Layout() {
   const [emergency, setEmergency] = useState(false)
 
   useEffect(() => {
-    const root = document.documentElement
-    root.dataset.textSize = settings.textSize
-    root.dataset.contrast = settings.contrast
-    root.dataset.motion = settings.motion
-    root.lang = settings.language
+    applySettings({ textSize: settings.textSize, contrast: settings.contrast, motion: settings.motion, handedness: settings.handedness, language: settings.language })
     if (i18n.language !== settings.language) void i18n.changeLanguage(settings.language)
-  }, [settings.textSize, settings.contrast, settings.motion, settings.language])
+  }, [settings.textSize, settings.contrast, settings.motion, settings.handedness, settings.language])
 
   useEffect(() => {
     document.documentElement.dataset.section = sectionOf(pathname)

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { useSettings } from '../../app/settingsStore'
 import type { Settings } from '../../core/settings'
 import { Panel } from '../../ui/Panel'
+import { PageTitle } from '../../ui/PageTitle'
 
 // One group of options, shown as pill buttons (real radio buttons underneath, so the keyboard and screen readers work).
 function Choice<K extends keyof Settings>({ setting, legend, options, note }: { setting: K; legend: string; options: { value: Settings[K]; label: string; lang?: string }[]; note?: string }) {
@@ -28,6 +29,7 @@ export default function SettingsPage() {
   const { t } = useTranslation()
   return (
     <div className="inner">
+      <PageTitle title={t('settings.title')} />
       <h1 className="section-title">{t('settings.title')}</h1>
       <p className="lede mt-4">{t('settings.lede')}</p>
       <Panel className="mt-6 grid max-w-2xl gap-7 p-8">

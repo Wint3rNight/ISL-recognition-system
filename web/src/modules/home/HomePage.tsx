@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 
 import { useScene, useSceneShape } from '../../app/sceneContext'
 import { ButtonLink } from '../../ui/Button'
+import { PageTitle } from '../../ui/PageTitle'
 
 // The front page's opening screen: the headline, and the mist hand signing the word in it. The scroll story comes later.
 export default function HomePage() {
@@ -12,6 +13,7 @@ export default function HomePage() {
   useSceneShape('hand:hero', anchor)
   return (
     <section className="inner hero-stage">
+      <PageTitle />
       <div className="hero-copy">
         <h1 className="display max-w-[12ch]">
           {t('home.titleBefore')}

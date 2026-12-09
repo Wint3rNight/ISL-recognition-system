@@ -21,7 +21,8 @@
     "wide": "card",
     "title": "Emergency card",
     "text": "I am deaf. Please type or write it down. If this is an emergency, call 112.",
-    "readAloud": "Read it aloud"
+    "readAloud": "Read it aloud",
+    "readOther": "Read it aloud in Hindi"
   },
   "home": {
     "titleBefore": "Say ",
@@ -50,7 +51,8 @@
     "play": "Play",
     "community": "Community",
     "how": "How it works",
-    "notFound": "This page doesn't exist."
+    "notFound": "This page doesn't exist.",
+    "notFoundTitle": "Not found"
   },
   "soon": "This part of Ishaara is being built.",
   "dictionary": {
