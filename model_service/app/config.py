@@ -44,8 +44,16 @@ class Settings:
     # Below this top confidence the answer is "uncertain" (the live interpreter in ml/inference uses 0.80 too).
     uncertain_below: float = field(default_factory=lambda: float(os.environ.get("UNCERTAIN_BELOW", "0.80")))
     top_k: int = field(default_factory=lambda: int(os.environ.get("TOP_K", "5")))
-    # On the stream, a new answer every this many frames once the first window is full.
-    stride: int = field(default_factory=lambda: int(os.environ.get("STRIDE", "5")))
+    # A window covers this much time; training squeezed whole signs (about 2 to 3.5 s) into 30 frames, and windows
+    # shorter than about 2 s lose most of the accuracy (measured in tools/parity).
+    window_ms: float = field(default_factory=lambda: float(os.environ.get("WINDOW_MS", "2400")))
+    # A new answer this often once a window is full.
+    predict_every_ms: float = field(default_factory=lambda: float(os.environ.get("PREDICT_EVERY_MS", "200")))
+    # Uploads also get windows this short at the recording's start and end, so a sign right at either edge is seen often
+    # enough to count (on recorded signing: 27% -> 22% word error; 1.2 s adds wrong words).
+    upload_edge_ms: float = field(default_factory=lambda: float(os.environ.get("UPLOAD_EDGE_MS", "1600")))
+    # The largest upload /v1/transcribe takes: 8 MB is about 8 minutes at 30 frames a second.
+    max_upload_bytes: int = field(default_factory=lambda: int(os.environ.get("MAX_UPLOAD_BYTES", str(8 * 1024 * 1024))))
 
 
 settings = Settings()

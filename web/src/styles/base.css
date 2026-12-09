@@ -755,6 +755,175 @@
   .sheet p + .panel-heading {
     margin-top: 1.8rem;
   }
+  /* ---- the translator ---- */
+  .translate {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    gap: 2rem;
+    align-items: start;
+    margin-top: 1.4rem;
+  }
+  .translate-stage {
+    height: clamp(22rem, 58vh, 40rem);
+    overflow: hidden;
+    background: rgba(10, 12, 30, 0.35);
+  }
+  /* the camera and the hands drawn on it are flipped together, so it reads like a mirror */
+  .cam-video,
+  .cam-overlay {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: inherit;
+    transform: scaleX(-1);
+  }
+  .cam-start {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 1rem;
+    padding: 2rem;
+    text-align: center;
+  }
+  .cam-start p {
+    max-width: 34ch;
+    margin: 0;
+    padding: 0.8rem 1.2rem;
+    border-radius: 18px;
+    color: var(--panel-ink);
+    background: var(--panel);
+    backdrop-filter: blur(14px);
+  }
+  .status {
+    position: absolute;
+    top: 1rem;
+    left: 1rem;
+    z-index: 1;
+    max-width: calc(100% - 2rem);
+    margin: 0;
+    padding: 0.4rem 0.85rem;
+    border-radius: 999px;
+    font-size: 0.92rem;
+    color: var(--panel-ink);
+    background: var(--panel);
+    backdrop-filter: blur(14px);
+  }
+  .controls {
+    margin-top: 1rem;
+  }
+  .banner {
+    max-width: 60ch;
+    margin: 1rem 0 0;
+    padding: 0.7rem 1.1rem;
+    border-radius: 16px;
+    font-weight: 520;
+    color: var(--panel-ink);
+    background: var(--panel);
+    box-shadow: inset 0 0 0 1px var(--panel-line);
+  }
+  .convo {
+    padding: 1.6rem 1.7rem 1.8rem;
+  }
+  .words {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    min-height: 3rem;
+    margin-bottom: 1rem;
+  }
+  .word-chip {
+    border: 2px solid transparent;
+    font: inherit;
+    font-size: 1.15rem;
+    font-weight: 620;
+    color: var(--panel-ink);
+    cursor: pointer;
+  }
+  .word-chip[aria-expanded='true'] {
+    border-color: var(--panel-ink);
+  }
+  /* a guess: a dashed outline and lighter type, different at a glance but still easy to read */
+  .word-chip.is-unsure {
+    border-style: dashed;
+    border-color: var(--panel-soft);
+    font-weight: 450;
+    background: transparent;
+  }
+  .alternatives {
+    display: grid;
+    gap: 0.6rem;
+    margin: 0 0 1rem;
+    padding: 0.9rem 1rem;
+    border-radius: 16px;
+    background: var(--chip);
+  }
+  .sentence {
+    margin: 0.4rem 0 1rem;
+    font-size: clamp(1.4rem, 2.2vw, 1.9rem);
+    font-weight: 560;
+    line-height: 1.25;
+  }
+  .reply-box {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 5.5rem;
+    padding: 0.8rem 1rem;
+    border: 0;
+    border-radius: 16px;
+    font: inherit;
+    font-size: 1.1rem;
+    color: var(--panel-ink);
+    background: var(--chip);
+    box-shadow: inset 0 0 0 1px var(--panel-line);
+    resize: vertical;
+  }
+  .upload-stage {
+    display: grid;
+    place-items: center;
+  }
+  .upload-video {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    border-radius: inherit;
+    background: #000;
+  }
+  .upload-empty {
+    max-width: 34ch;
+    margin: 0;
+    padding: 0.8rem 1.2rem;
+    border-radius: 18px;
+    text-align: center;
+    color: var(--panel-ink);
+    background: var(--panel);
+  }
+  .upload-step {
+    min-height: 1.5rem;
+    margin: 0 0 0.8rem;
+  }
+  .upload-progress {
+    width: 100%;
+    margin-bottom: 1rem;
+    accent-color: var(--primary);
+  }
+  .word-time {
+    margin-right: 0.35rem;
+    font-size: 0.8em;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    color: var(--panel-soft);
+  }
+  .shown-reply {
+    background: #141b33;
+  }
+  .shown-reply .btn-primary {
+    --primary-ink: #141b33;
+  }
+
   /* ---- settings ---- */
   .choice {
     display: flex;
@@ -892,8 +1061,12 @@
     .page-head-anchor {
       display: none;
     }
-    .entry {
+    .entry,
+    .translate {
       grid-template-columns: 1fr;
+    }
+    .translate-stage {
+      height: 48vh;
     }
     .sign-stage {
       height: 34vh;

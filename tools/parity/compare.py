@@ -4,9 +4,10 @@ Runs in model_service's environment, so it uses the service's normalisation and 
 cd model_service && uv run --extra model python ../tools/parity/compare.py \
     --features ~/Datasets/INCLUDE/features --frames ~/Datasets/INCLUDE/frames
 
-Two ways of feeding the model:
+Two ways of feeding the model, both through the service's own window code (model_service/app/windows.py):
   whole clip: normalise every frame, then resample the clip to 30 frames (how the training data was made)
-  live: the last 30 raw frames every 5 frames, normalised inside predict() (how the stream will run)
+  live: windows covering the last N frames' worth of time, every 200 ms, each normalised and resampled (the stream)
+The clips are 25 frames a second, so frame k is at 40 k ms.
 """
 
 import argparse
@@ -23,24 +24,12 @@ sys.path.insert(0, str(SERVICE))
 from app.adapters.bilstm import BiLSTMRecognizer  # noqa: E402
 from app.config import settings  # noqa: E402
 from app.features import normalise_shoulders  # noqa: E402
+from app.windows import prepare, windows_over  # noqa: E402
 
 POSE_XYZ = np.array([i * 4 + k for i in range(33) for k in range(3)])
 VISIBILITY = np.arange(33) * 4 + 3
 HANDS = {"left": np.arange(132, 195), "right": np.arange(195, 258)}
 SEQUENCE, STRIDE, ACCEPT = 30, 5, 0.80
-
-
-def resample(frames: np.ndarray, target: int = SEQUENCE) -> np.ndarray:
-    """ml/data_collection/prepare_include50.py's _resample_or_pad: zero-pad short clips, linearly resample long ones."""
-    n = len(frames)
-    if n == 0:
-        return np.zeros((target, frames.shape[1]), np.float32)
-    if n <= target:
-        out = np.zeros((target, frames.shape[1]), np.float32)
-        out[:n] = frames
-        return out
-    old, new = np.linspace(0, n - 1, n), np.linspace(0, n - 1, target)
-    return np.stack([np.interp(new, old, frames[:, f]) for f in range(frames.shape[1])], axis=1).astype(np.float32)
 
 
 def present(raw: np.ndarray, columns: np.ndarray) -> np.ndarray:
@@ -79,35 +68,38 @@ def caption(windows_top: list[int], windows_conf: list[float]) -> int | None:
     return None
 
 
-def whole_clip(model, raw: np.ndarray) -> int:
-    """The model's top guess for a whole clip fed the training way: normalise every frame, then resample to 30 (the
-    network directly, so nothing is normalised twice)."""
-    import torch
+def times_of(raw: np.ndarray) -> np.ndarray:
+    return np.arange(len(raw)) * 40.0
 
-    x = resample(normalise_shoulders(raw))[None]
-    with torch.inference_mode():
-        return int(model._model(torch.from_numpy(x)).argmax(dim=-1)[0])
+
+def whole_clip(model, raw: np.ndarray) -> int:
+    """The model's top guess for a whole clip fed the training way."""
+    return int(model.predict(prepare(raw, times_of(raw))[None])[0].argmax())
 
 
 def live_windows(model, raw: np.ndarray, span: int) -> tuple[list[int], list[float]]:
-    """Top guess and confidence for each live window: the last `span` raw frames every 5 frames, resampled to 30."""
-    ends = list(range(min(span, len(raw)), len(raw) + 1, STRIDE))
-    p = model.predict(np.stack([resample(raw[max(0, e - span) : e]) for e in ends]))
+    """Top guess and confidence for each live window covering `span` frames' worth of time, one every 200 ms."""
+    times = times_of(raw)
+    spans = list(windows_over(raw, times, span * 40.0, 200.0))
+    p = model.predict(np.stack([prepare(frames, times[(times >= start) & (times <= end)]) for start, end, frames in spans]))
     return p.argmax(axis=1).tolist(), p.max(axis=1).tolist()
 
 
 def live_vote(model, raw: np.ndarray, span: int) -> int | None:
-    """The most common top guess among live windows at least 50% sure, or None if no window is."""
+    """The sign the live windows point to: each window votes for its top guess, weighted by how sure it is. (Live
+    confidences run low, often 0.2 to 0.5 even when right, so a fixed cut-off throws good windows away; the caption
+    engine sets its own thresholds.)"""
     top, conf = live_windows(model, raw, span)
-    sure = [t for t, c in zip(top, conf) if c >= 0.5]
-    return Counter(sure).most_common(1)[0][0] if sure else None
+    votes = Counter()
+    for t, c in zip(top, conf):
+        votes[t] += c
+    return votes.most_common(1)[0][0] if votes else None
 
 
 def model_report(model, index_of: dict[str, int], folder: Path, clips: list[dict], span: int = SEQUENCE) -> tuple[str | None, dict[str, int]]:
     """Accuracy of one source's landmarks, fed the training way and the live way. `span` is how many raw frames a live
-    window covers; they're resampled to the model's 30 (30 means no resampling, what the stream does today). Returns a
-    line for the report and each clip's top guess (whole clip)."""
-    import torch
+    window covers, resampled to the model's 30. Returns a line for the report and each clip's top guess (whole
+    clip)."""
 
     whole_ok = top5_ok = best_ok = caption_ok = caption_none = vote_ok = windows_ok = windows_n = done = 0
     picks: dict[str, int] = {}
@@ -118,15 +110,13 @@ def model_report(model, index_of: dict[str, int], folder: Path, clips: list[dict
         done += 1
         raw = np.load(path)
         truth = index_of[c["label"]]
-        # whole clip, the training way (normalise, then resample; the network directly, so nothing is normalised twice)
-        x = resample(normalise_shoulders(raw))[None]
-        with torch.inference_mode():
-            probs = torch.softmax(model._model(torch.from_numpy(x)), dim=-1).numpy()[0]
+        # whole clip, the training way
+        probs = model.predict(prepare(raw, times_of(raw))[None])[0]
         order = np.argsort(probs)[::-1]
         picks[c["clip"]] = int(order[0])
         whole_ok += order[0] == truth
         top5_ok += truth in order[:5]
-        # live: the last `span` raw frames every 5 frames, resampled to 30 when longer
+        # live windows, the stream's way
         top, conf = live_windows(model, raw, span)
         windows_ok += sum(t == truth for t in top)
         windows_n += len(top)
@@ -194,7 +184,7 @@ def main() -> None:
                 tops[source] = picks
 
     for span in args.spans:
-        print(f"\n### live windows covering {span} raw frames ({span / 25:.1f} s at 25 fps), resampled to 30; all clips")
+        print(f"\n### live windows covering {span} frames ({span / 25:.1f} s at 25 fps), resampled to 30; all clips")
         for source in sources:
             line, _ = model_report(model, index_of, args.features / source, clips, span)
             if line:

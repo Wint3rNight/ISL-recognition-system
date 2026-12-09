@@ -13,6 +13,7 @@ export const router = createBrowserRouter([
     children: [
       { path: '/', lazy: page(() => import('../modules/home/HomePage')) },
       { path: '/translate', lazy: page(() => import('../modules/translate/TranslatePage')) },
+      { path: '/translate/upload', lazy: page(() => import('../modules/translate/UploadPage')) },
       { path: '/talk', lazy: page(() => import('../modules/talk/TalkPage')) },
       { path: '/talk/quick', lazy: page(() => import('../modules/talk/QuickBoardPage')) },
       { path: '/dictionary', lazy: page(() => import('../modules/dictionary/DictionaryPage')) },

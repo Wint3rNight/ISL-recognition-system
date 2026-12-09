@@ -6,7 +6,6 @@ from pathlib import Path
 
 import numpy as np
 
-from ..features import normalise_shoulders
 from ..recognizer import ModelInfo
 
 
@@ -42,7 +41,6 @@ class BiLSTMRecognizer:
         self.info = ModelInfo(name=name, version=version, classes=classes)
 
     def predict(self, batch: np.ndarray) -> np.ndarray:
-        prepared = np.stack([normalise_shoulders(window) for window in batch])
         with self._torch.inference_mode():
-            logits = self._model(self._torch.from_numpy(prepared))
+            logits = self._model(self._torch.from_numpy(np.ascontiguousarray(batch, dtype=np.float32)))
             return self._torch.softmax(logits, dim=-1).numpy()

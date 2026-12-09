@@ -18,6 +18,8 @@ ml/wandb/
 node_modules/
 web/dist/
 web/dev-dist/
+# MediaPipe's files, copied from node_modules by web/scripts/copy-mediapipe.mjs
+web/public/mediapipe/
 *.tsbuildinfo
 .vite/
 

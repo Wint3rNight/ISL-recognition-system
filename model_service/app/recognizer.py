@@ -27,7 +27,8 @@ class Recognizer(Protocol):
     info: ModelInfo
 
     def predict(self, batch: np.ndarray) -> np.ndarray:
-        """(windows, 30, 258) raw frames in, (windows, classes) probabilities out."""
+        """(windows, 30, 258) prepared windows in (normalised and resampled, app/windows.py), (windows, classes)
+        probabilities out."""
         ...
 
 

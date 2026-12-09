@@ -87,18 +87,95 @@
     "notFound": "There's no sign called “{{slug}}” in the dictionary.",
     "signError": "Couldn't load this sign."
   },
+  "translate": {
+    "demo": "Demo mode: no model is loaded, so the words are made up.",
+    "unavailable": "The translator isn't running right now. Everything else on the site works.",
+    "refused": "The translator refused the connection: {{reason}}",
+    "cameraLabel": "Your camera",
+    "camera": {
+      "idle": "Sign to your camera and the words appear here.",
+      "asking": "Allow the camera when your browser asks.",
+      "loading": "Getting the hand tracker ready. The first time, it downloads about 29 MB.",
+      "denied": "The camera is blocked. Allow it in your browser's site settings, then try again.",
+      "missing": "No camera was found.",
+      "failed": "The camera or the hand tracker didn't start.",
+      "live": ""
+    },
+    "start": "Start the camera",
+    "retry": "Try again",
+    "stop": "Stop the camera",
+    "privacy": "Your video stays on this device. Only the positions of your hands and body are sent, to recognise the signs.",
+    "tip": "Sign one word at a time, with a short pause between signs.",
+    "connecting": "Connecting to the translator…",
+    "noHands": "Show your hands to the camera",
+    "seeing": "Seeing: {{label}}",
+    "watching": "Watching…",
+    "signed": "What you signed",
+    "noWords": "Words appear here as you sign.",
+    "guess": "(a guess)",
+    "meant": "Did you mean:",
+    "remove": "Remove this word",
+    "speak": "Say it out loud",
+    "copy": "Copy",
+    "copied": "Copied",
+    "clear": "Clear",
+    "reply": "Their reply",
+    "replyLabel": "Their reply, typed or spoken",
+    "replyPlaceholder": "Type what they said, or press Listen",
+    "listen": "Listen",
+    "listening": "Listening… press to stop",
+    "showBig": "Show it big",
+    "micDenied": "The microphone is blocked. Allow it in your browser's site settings.",
+    "micFailed": "Couldn't hear that. Try again, or type it.",
+    "liveTab": "Live",
+    "uploadTab": "Upload a video"
+  },
+  "upload": {
+    "intro": "Choose a video of someone signing. It's read on this device and never uploaded.",
+    "choose": "Choose a video",
+    "another": "Choose another video",
+    "make": "Make a transcript",
+    "again": "Make it again",
+    "stop": "Stop",
+    "privacy": "The video never leaves this device. Only the positions of the hands and body are sent to the translator.",
+    "transcript": "Transcript",
+    "reading": "Reading the video… {{percent}}%",
+    "sending": "Recognising the signs…",
+    "done_one": "{{count}} word found. Press a word to fix it or play from it.",
+    "done_other": "{{count}} words found. Press a word to fix it or play from it.",
+    "unreadable": "This video can't be read here. Try an MP4 or WebM file.",
+    "tooLong": "This video is too long. Choose one under {{minutes}} minutes.",
+    "serverError": "The translator couldn't make a transcript: {{reason}}",
+    "failed": "Something went wrong while reading the video.",
+    "play": "Play from here",
+    "subtitles": "Save as subtitles (.srt)"
+  },
   "settings": {
     "title": "Settings",
     "lede": "These stay on this device.",
     "textSize": "Text size",
-    "textSizes": { "normal": "Normal", "large": "Large", "larger": "Larger" },
+    "textSizes": {
+      "normal": "Normal",
+      "large": "Large",
+      "larger": "Larger"
+    },
     "contrast": "Contrast",
-    "contrasts": { "normal": "Normal", "high": "High" },
+    "contrasts": {
+      "normal": "Normal",
+      "high": "High"
+    },
     "motion": "Motion",
-    "motions": { "system": "Follow my device", "reduced": "Reduce", "full": "Full" },
+    "motions": {
+      "system": "Follow my device",
+      "reduced": "Reduce",
+      "full": "Full"
+    },
     "handedness": "Signing hand",
-    "hands": { "right": "Right", "left": "Left" },
-    "handNote": "The translator mirrors the camera for a left-handed signer.",
+    "hands": {
+      "right": "Right",
+      "left": "Left"
+    },
+    "handNote": "For a left-handed signer, the translator reads your signing as if it were done with the right hand, which is what it learned from.",
     "language": "Language"
   }
 }

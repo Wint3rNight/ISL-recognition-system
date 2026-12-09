@@ -33,7 +33,15 @@ export default defineConfig({
       workbox: {
         // Pages are the app's own routes; the API and the admin are not, so they never get the app's index.html.
         navigateFallbackDenylist: [/^\/api\//, /^\/admin\//],
+        // The Translate page's MediaPipe files (36 MB) aren't part of the install; they're cached the first time the
+        // camera starts (below).
+        globIgnores: ['mediapipe/**'],
         runtimeCaching: [
+          {
+            urlPattern: ({ url }) => url.pathname.startsWith('/mediapipe/'),
+            handler: 'CacheFirst',
+            options: { cacheName: 'mediapipe', expiration: { maxEntries: 20 } },
+          },
           {
             // Catalog answers come from the cache at once and are refreshed in the background, so the dictionary
             // opens offline after one visit. The health check is left out: it must say how the server is right now.
