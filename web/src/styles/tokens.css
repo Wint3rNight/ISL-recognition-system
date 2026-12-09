@@ -1,0 +1,109 @@
+/* The design tokens, from the Dive prototype. Light glass is the default; [data-scene='dark'] switches to the dark set.
+   Each section has its own sky until the 3D scene takes over the background. */
+
+:root {
+  --font: 'Anek Latin Variable', system-ui, sans-serif;
+  --font-hi: 'Anek Devanagari Variable', 'Anek Latin Variable', sans-serif;
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --pad: clamp(1.25rem, 4vw, 4rem);
+
+  --ink: #1a2042;
+  --halo: rgba(246, 196, 162, 0.65);
+  --accent: #93321c; /* dark enough for 3:1 (large text) anywhere on the light skies */
+  --c-translate: #f2a27c;
+  --c-talk: #5fbfae;
+  --c-dictionary: #5f9bdb;
+  --c-learn: #86c46e;
+  --c-play: #e9b755;
+  --c-community: #8c78c4;
+  --c-how: #e07fae;
+  --alert: #b3261e;
+
+  --panel: rgba(255, 255, 255, 0.52);
+  --panel-line: rgba(255, 255, 255, 0.78);
+  --panel-ink: #141b33;
+  --panel-soft: #464f6b;
+  --chip: rgba(255, 255, 255, 0.68);
+  --chip-hover: rgba(255, 255, 255, 0.9);
+  --btn: rgba(255, 255, 255, 0.5);
+  --btn-hover: rgba(255, 255, 255, 0.78);
+  --btn-line: rgba(255, 255, 255, 0.85);
+  --btn-ink: #141b33;
+  --primary: #141b33;
+  --primary-ink: #ffffff;
+  --focus: #141b33;
+  --shadow: rgba(40, 30, 80, 0.35);
+
+  /* the sky behind everything: top and horizon */
+  --sky-top: #9aa9da;
+  --sky-horizon: #f6c4a2;
+}
+
+[data-scene='dark'] {
+  --ink: #f3f4fb;
+  --halo: rgba(0, 0, 20, 0.5);
+  --accent: #ffd9a0;
+  --panel: rgba(14, 16, 44, 0.62);
+  --panel-line: rgba(255, 255, 255, 0.2);
+  --panel-ink: #f3f4fb;
+  --panel-soft: #cdd1e6;
+  --chip: rgba(255, 255, 255, 0.12);
+  --chip-hover: rgba(255, 255, 255, 0.2);
+  --btn: rgba(255, 255, 255, 0.12);
+  --btn-hover: rgba(255, 255, 255, 0.22);
+  --btn-line: rgba(255, 255, 255, 0.32);
+  --btn-ink: #f3f4fb;
+  --primary: #f3f4fb;
+  --primary-ink: #141b33;
+  --focus: #ffffff;
+  --shadow: rgba(0, 0, 10, 0.55);
+}
+
+/* Each section's sky: Translate at dawn, Talk in calm teal, the Dictionary in the morning, Learn in spring green, Play
+   in gold, Community in lavender, How it works in rose. Body text keeps at least 4.9:1 on every one. */
+[data-section='translate'] { --sky-top: #9aa9da; --sky-horizon: #f6c4a2; }
+[data-section='talk'] { --sky-top: #86b8c2; --sky-horizon: #eee2c8; --halo: rgba(255, 255, 255, 0.6); }
+[data-section='dictionary'] { --sky-top: #5f9bdb; --sky-horizon: #cfe4f6; --halo: rgba(255, 255, 255, 0.6); }
+[data-section='learn'] { --sky-top: #8cb9a0; --sky-horizon: #e8edc6; --halo: rgba(255, 255, 255, 0.6); }
+[data-section='play'] { --sky-top: #7fa9d3; --sky-horizon: #f2cf8e; }
+[data-section='community'] { --sky-top: #8e89c8; --sky-horizon: #e8b4c2; }
+[data-section='how'] { --sky-top: #9a9cc8; --sky-horizon: #f0d2d8; }
+[data-section='settings'] { --sky-top: #c9d0ea; --sky-horizon: #f3ede9; --halo: rgba(255, 255, 255, 0.6); }
+
+/* High contrast: near-solid panels and black or white text, so nothing depends on the sky behind. */
+[data-contrast='high'] {
+  --ink: #000000;
+  --halo: transparent;
+  --panel: rgba(255, 255, 255, 0.94);
+  --panel-line: #000000;
+  --panel-ink: #000000;
+  --panel-soft: #1f1f1f;
+  --chip: #ffffff;
+  --chip-hover: #e8e8e8;
+  --btn: #ffffff;
+  --btn-hover: #e8e8e8;
+  --btn-line: #000000;
+  --btn-ink: #000000;
+  --primary: #000000;
+  --focus: #000000;
+}
+[data-contrast='high'][data-scene='dark'] {
+  --ink: #ffffff;
+  --panel: rgba(0, 0, 0, 0.94);
+  --panel-line: #ffffff;
+  --panel-ink: #ffffff;
+  --panel-soft: #e6e6e6;
+  --chip: #000000;
+  --chip-hover: #262626;
+  --btn: #000000;
+  --btn-hover: #262626;
+  --btn-line: #ffffff;
+  --btn-ink: #ffffff;
+  --primary: #ffffff;
+  --primary-ink: #000000;
+  --focus: #ffffff;
+}
+
+/* Text size: everything is sized in rem, so the root size scales the whole site. */
+[data-text-size='large'] { font-size: 112.5%; }
+[data-text-size='larger'] { font-size: 125%; }

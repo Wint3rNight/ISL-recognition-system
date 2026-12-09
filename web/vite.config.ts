@@ -18,6 +18,23 @@ export default defineConfig({
         display: 'standalone',
         start_url: '/',
       },
+      workbox: {
+        // Pages are the app's own routes; the API and the admin are not, so they never get the app's index.html.
+        navigateFallbackDenylist: [/^\/api\//, /^\/admin\//],
+        runtimeCaching: [
+          {
+            // Catalog answers come from the cache at once and are refreshed in the background, so the dictionary
+            // opens offline after one visit. The health check is left out: it must say how the server is right now.
+            urlPattern: ({ url }) => url.pathname.startsWith('/api/v1/') && url.pathname !== '/api/v1/health',
+            handler: 'StaleWhileRevalidate',
+            options: {
+              cacheName: 'catalog-api',
+              expiration: { maxEntries: 400, maxAgeSeconds: 30 * 24 * 60 * 60 },
+              cacheableResponse: { statuses: [200] },
+            },
+          },
+        ],
+      },
     }),
   ],
   build: {

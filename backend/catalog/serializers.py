@@ -6,13 +6,13 @@ from .models import Category, Phrase, Sign
 class CategoryRefSerializer(serializers.ModelSerializer):
     class Meta:
         model = Category
-        fields = ["slug", "name_en"]
+        fields = ["slug", "name_en", "name_hi"]
 
 
 class SignRefSerializer(serializers.ModelSerializer):
     class Meta:
         model = Sign
-        fields = ["slug", "name_en"]
+        fields = ["slug", "name_en", "name_hi"]
 
 
 class SignSummarySerializer(serializers.ModelSerializer):

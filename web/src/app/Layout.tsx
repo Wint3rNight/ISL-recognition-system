@@ -1,10 +1,50 @@
-import { Outlet } from 'react-router'
+import { useEffect, useState } from 'react'
+import { Outlet, useLocation } from 'react-router'
 
-// The frame around every page. The top bar, tab bar and emergency card arrive with the design system.
+import i18n from '../i18n'
+import { Toaster } from '../ui/Toast'
+import { EmergencyCard } from './EmergencyCard'
+import { RouteFocus } from './RouteFocus'
+import { SceneLayer } from './SceneLayer'
+import { sectionOf } from './sections'
+import { useSettings } from './settingsStore'
+import { SkipLink } from './SkipLink'
+import { TabBar } from './TabBar'
+import { TopBar } from './TopBar'
+
+// The frame around every page. It also writes the settings and the current section onto <html>, where the styles
+// pick them up (text size, contrast, motion, the section's sky).
 export function Layout() {
+  const { pathname } = useLocation()
+  const settings = useSettings()
+  const [emergency, setEmergency] = useState(false)
+
+  useEffect(() => {
+    const root = document.documentElement
+    root.dataset.textSize = settings.textSize
+    root.dataset.contrast = settings.contrast
+    root.dataset.motion = settings.motion
+    root.lang = settings.language
+    if (i18n.language !== settings.language) void i18n.changeLanguage(settings.language)
+  }, [settings.textSize, settings.contrast, settings.motion, settings.language])
+
+  useEffect(() => {
+    document.documentElement.dataset.section = sectionOf(pathname)
+  }, [pathname])
+
   return (
-    <main id="main">
-      <Outlet />
-    </main>
+    <SceneLayer>
+      <SkipLink />
+      <TopBar onEmergency={() => setEmergency(true)} />
+      <main id="main">
+        <div key={pathname} className="page-enter">
+          <Outlet />
+        </div>
+      </main>
+      <TabBar />
+      <EmergencyCard open={emergency} onClose={() => setEmergency(false)} />
+      <RouteFocus />
+      <Toaster />
+    </SceneLayer>
   )
 }
