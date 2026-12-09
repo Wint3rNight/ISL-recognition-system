@@ -128,7 +128,8 @@
     "micDenied": "The microphone is blocked. Allow it in your browser's site settings.",
     "micFailed": "Couldn't hear that. Try again, or type it.",
     "liveTab": "Live",
-    "uploadTab": "Upload a video"
+    "uploadTab": "Upload a video",
+    "moveBack": "Move back a little so your shoulders are in view"
   },
   "upload": {
     "intro": "Choose a video of someone signing. It's read on this device and never uploaded.",

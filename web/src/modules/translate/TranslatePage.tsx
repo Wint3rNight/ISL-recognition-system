@@ -41,7 +41,7 @@ export default function TranslatePage() {
           <div className="stage-frame translate-stage">
             <video ref={video} className="cam-video" muted playsInline aria-label={t('translate.cameraLabel')} />
             <canvas ref={overlay} className="cam-overlay" aria-hidden="true" />
-            {live.camera === 'live' && <p className="status">{statusLine(t, live.stream, live.handsSeen, live.latest)}</p>}
+            {live.camera === 'live' && <p className="status">{statusLine(t, live.stream, live.handsSeen, live.framed, live.latest)}</p>}
             {live.camera !== 'live' && (
               <div className="cam-start">
                 <p>{t(`translate.camera.${live.camera}`)}</p>
@@ -71,8 +71,9 @@ export default function TranslatePage() {
 
 type T = ReturnType<typeof useTranslation>['t']
 
-function statusLine(t: T, stream: string, handsSeen: boolean, latest: ReturnType<typeof useLive>['latest']): string {
+function statusLine(t: T, stream: string, handsSeen: boolean, framed: boolean, latest: ReturnType<typeof useLive>['latest']): string {
   if (stream === 'connecting' || stream === 'retrying') return t('translate.connecting')
+  if (!framed) return t('translate.moveBack')
   if (!handsSeen) return t('translate.noHands')
   const top = latest?.candidates[0]
   if (!top) return t('translate.watching')

@@ -11,6 +11,21 @@ export type CameraState = 'idle' | 'asking' | 'loading' | 'live' | 'denied' | 'm
 
 // The 21 points of a hand, joined into fingers, for drawing it over the camera picture.
 const FINGERS = [[0, 1, 2, 3, 4], [0, 5, 6, 7, 8], [5, 9, 10, 11, 12], [9, 13, 14, 15, 16], [13, 17, 18, 19, 20], [0, 17]]
+// The upper body as MediaPipe numbers it: the face (0-10), shoulders, arms, the hands' rough outline from the body
+// model, and the hips. The legs are left out; they're rarely in frame.
+const BODY = [
+  [0, 1], [1, 2], [2, 3], [3, 7], [0, 4], [4, 5], [5, 6], [6, 8], [9, 10],
+  [11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24],
+  [15, 17], [15, 19], [15, 21], [17, 19], [16, 18], [16, 20], [16, 22], [18, 20],
+]
+const SEEN = 0.5 // a body point counts as seen at this visibility
+
+// Whether both shoulders are in view. The model measures everything from them (centred between them, scaled by their
+// width), so without them its numbers are off.
+export function shouldersSeen(result: HolisticLandmarks): boolean {
+  const pose = result.poseLandmarks
+  return !!pose && [11, 12].every((i) => (pose[i]?.visibility ?? 0) >= SEEN && pose[i].x > 0 && pose[i].x < 1 && pose[i].y > 0 && pose[i].y < 1)
+}
 
 function draw(canvas: HTMLCanvasElement | null, video: HTMLVideoElement, result: HolisticLandmarks) {
   if (!canvas) return
@@ -24,6 +39,26 @@ function draw(canvas: HTMLCanvasElement | null, video: HTMLVideoElement, result:
   const dx = (w - video.videoWidth * scale) / 2
   const dy = (h - video.videoHeight * scale) / 2
   const at = (p: { x: number; y: number }) => [dx + p.x * video.videoWidth * scale, dy + p.y * video.videoHeight * scale] as const
+  // the body first, thin and faint, so the hands stay the clearest thing
+  const pose = result.poseLandmarks
+  if (pose?.length) {
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)'
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.75)'
+    ctx.lineWidth = 2
+    for (const [a, b] of BODY) {
+      if ((pose[a]?.visibility ?? 0) < SEEN || (pose[b]?.visibility ?? 0) < SEEN) continue
+      ctx.beginPath()
+      ctx.moveTo(...at(pose[a]))
+      ctx.lineTo(...at(pose[b]))
+      ctx.stroke()
+    }
+    for (const p of pose.slice(0, 25)) {
+      if ((p.visibility ?? 0) < SEEN) continue
+      ctx.beginPath()
+      ctx.arc(...at(p), 2.5, 0, Math.PI * 2)
+      ctx.fill()
+    }
+  }
   for (const [hand, colour] of [[result.leftHandLandmarks, '#ffd9a0'], [result.rightHandLandmarks, '#9fd3ff']] as const) {
     if (!hand?.length) continue
     ctx.strokeStyle = colour
@@ -65,6 +100,7 @@ export function useLive(video: RefObject<HTMLVideoElement | null>, overlay: RefO
   const [refusal, setRefusal] = useState<string | undefined>()
   const [latest, setLatest] = useState<StreamResult | null>(null)
   const [handsSeen, setHandsSeen] = useState(false)
+  const [framed, setFramed] = useState(true)
   const handedness = useSettings((s) => s.handedness)
   const leftHanded = useRef(handedness === 'left')
   useEffect(() => {
@@ -139,11 +175,12 @@ export function useLive(video: RefObject<HTMLVideoElement | null>, overlay: RefO
       const frame = leftHanded.current ? mirror(pack(result)) : pack(result)
       connection.send(time, frame)
       setHandsSeen(hasHands(frame))
+      setFramed(shouldersSeen(result))
       draw(overlay.current, element, result)
     }
   }, [video, overlay, onWord])
 
   useEffect(() => stop, [stop])
 
-  return { camera, stream, refusal, latest, handsSeen, start, stop }
+  return { camera, stream, refusal, latest, handsSeen, framed, start, stop }
 }
