@@ -1,0 +1,12 @@
+[project]
+name = "parity"
+version = "0.1.0"
+description = "Checks that the browser's MediaPipe gives the model the input it was trained on."
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    # 0.10.21 is the last MediaPipe with the legacy mp.solutions.holistic the training data was made with.
+    "mediapipe==0.10.21",
+    "opencv-python-headless>=4.10",
+    "pandas>=2.2",
+    "pyarrow>=17,<18",  # 18 and newer need NumPy 2, and mediapipe 0.10.21 needs NumPy 1
+]

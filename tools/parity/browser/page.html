@@ -1,0 +1,46 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>parity</title>
+<script type="module">
+  // Runs the browser's HolisticLandmarker over one clip's frames in order (VIDEO mode, the way a live camera runs) and
+  // returns the raw 258 numbers per frame in the model's order, as base64 float32. run.mjs calls window.extract.
+  import { FilesetResolver, HolisticLandmarker } from '/node_modules/@mediapipe/tasks-vision/vision_bundle.mjs'
+
+  const FEATURES = 258
+  const HAND_START = { left: 132, right: 195 }
+
+  function pack(result, out, at) {
+    const pose = result.poseLandmarks[0]
+    if (pose) pose.forEach((lm, i) => out.set([lm.x, lm.y, lm.z, lm.visibility ?? 0], at + i * 4))
+    for (const [side, hands] of [['left', result.leftHandLandmarks], ['right', result.rightHandLandmarks]]) {
+      const hand = hands[0]
+      if (hand) hand.forEach((lm, i) => out.set([lm.x, lm.y, lm.z], at + HAND_START[side] + i * 3))
+    }
+  }
+
+  window.extract = async ({ clip, frames, fps, delegate }) => {
+    const files = await FilesetResolver.forVisionTasks('/node_modules/@mediapipe/tasks-vision/wasm')
+    const landmarker = await HolisticLandmarker.createFromOptions(files, {
+      baseOptions: { modelAssetPath: '/model/holistic_landmarker.task', delegate },
+      runningMode: 'VIDEO',
+    })
+    const out = new Float32Array(frames * FEATURES)
+    let busy = 0
+    for (let i = 0; i < frames; i++) {
+      const blob = await (await fetch(`/frames/${clip}/${String(i).padStart(6, '0')}.jpg`)).blob()
+      // no colour-space conversion, so the pixels match what OpenCV decodes in Python
+      const bitmap = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })
+      const t0 = performance.now()
+      const result = landmarker.detectForVideo(bitmap, Math.round((i * 1000) / fps))
+      busy += performance.now() - t0
+      bitmap.close()
+      pack(result, out, i * FEATURES)
+    }
+    landmarker.close()
+    const bytes = new Uint8Array(out.buffer)
+    let binary = ''
+    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+    return { data: btoa(binary), msPerFrame: busy / Math.max(frames, 1) }
+  }
+  window.ready = true
+</script>

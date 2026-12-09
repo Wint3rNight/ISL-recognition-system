@@ -1,0 +1,45 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>parity, legacy</title>
+<script src="/node_modules/@mediapipe/holistic/holistic.js"></script>
+<script>
+  // The same job as page.html, with Google's older JavaScript Holistic (2023), which ships the same pose model the
+  // training data was made with. Settings match the training's Python Holistic.
+  const FEATURES = 258
+  const HAND_START = { left: 132, right: 195 }
+
+  function pack(result, out, at) {
+    ;(result.poseLandmarks || []).forEach((lm, i) => out.set([lm.x, lm.y, lm.z, lm.visibility ?? 0], at + i * 4))
+    for (const [side, hand] of [['left', result.leftHandLandmarks], ['right', result.rightHandLandmarks]]) {
+      ;(hand || []).forEach((lm, i) => out.set([lm.x, lm.y, lm.z], at + HAND_START[side] + i * 3))
+    }
+  }
+
+  window.extract = async ({ clip, frames }) => {
+    const holistic = new Holistic({ locateFile: (file) => `/node_modules/@mediapipe/holistic/${file}` })
+    holistic.setOptions({ modelComplexity: 1, smoothLandmarks: true, enableSegmentation: false, refineFaceLandmarks: false, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 })
+    let latest = null
+    holistic.onResults((r) => { latest = r })
+    await holistic.initialize()
+    const out = new Float32Array(frames * FEATURES)
+    let busy = 0
+    for (let i = 0; i < frames; i++) {
+      const image = new Image()
+      image.src = `/frames/${clip}/${String(i).padStart(6, '0')}.jpg`
+      await image.decode()
+      latest = null
+      const t0 = performance.now()
+      // the training's Python Holistic stepped its clock 1/30 s per frame; a second argument passes the same clock if
+      // this build reads it
+      await holistic.send({ image }, (i * 1000) / 30)
+      busy += performance.now() - t0
+      if (latest) pack(latest, out, i * FEATURES)
+    }
+    await holistic.close()
+    const bytes = new Uint8Array(out.buffer)
+    let binary = ''
+    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+    return { data: btoa(binary), msPerFrame: busy / Math.max(frames, 1) }
+  }
+  window.ready = true
+</script>

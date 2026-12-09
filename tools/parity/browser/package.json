@@ -1,0 +1,10 @@
+{
+  "name": "parity-browser",
+  "private": true,
+  "type": "module",
+  "description": "Runs the browser's MediaPipe HolisticLandmarker over the parity frames in headless Chrome.",
+  "dependencies": {
+    "@mediapipe/holistic": "^0.5.1675471629",
+    "@mediapipe/tasks-vision": "1.3.0"
+  }
+}
