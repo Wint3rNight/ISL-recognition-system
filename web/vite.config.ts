@@ -9,14 +9,26 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
+      // Kept for offline use along with the build's own files.
+      includeAssets: ['favicon.svg', 'icons/apple-touch-icon.png'],
       manifest: {
+        id: '/',
         name: 'Ishaara',
         short_name: 'Ishaara',
         description: 'Talk with Indian Sign Language: translate, learn and practise signs.',
+        lang: 'en',
         theme_color: '#9AA9DA',
         background_color: '#9AA9DA',
         display: 'standalone',
         start_url: '/',
+        scope: '/',
+        // The icons come from public/favicon.svg (web/scripts/icons.sh). The maskable one fills its square, for
+        // Android's round and squircle masks.
+        icons: [
+          { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+          { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
+          { src: '/icons/maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+        ],
       },
       workbox: {
         // Pages are the app's own routes; the API and the admin are not, so they never get the app's index.html.

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- The app icon: an open hand saying hello on the dawn sky. web/scripts/icons.sh makes the PNGs from this file. -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#9AA9DA"/>
+      <stop offset="1" stop-color="#F6C4A2"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.62" r="0.5">
+      <stop offset="0" stop-color="#FFF3E8" stop-opacity="0.9"/>
+      <stop offset="1" stop-color="#FFF3E8" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#sky)"/>
+  <rect width="512" height="512" rx="112" fill="url(#glow)"/>
+  <g fill="#1A2042" transform="rotate(-8 256 300)">
+    <rect x="170" y="134" width="40" height="170" rx="20"/>
+    <rect x="218" y="104" width="40" height="200" rx="20"/>
+    <rect x="266" y="116" width="40" height="188" rx="20"/>
+    <rect x="314" y="152" width="40" height="152" rx="20"/>
+    <rect x="170" y="240" width="184" height="152" rx="64"/>
+    <rect x="170" y="214" width="40" height="126" rx="20" transform="rotate(-42 190 330)"/>
+  </g>
+</svg>

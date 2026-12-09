@@ -31,6 +31,16 @@
     "start": "Start translating",
     "quick": "Quick board"
   },
+  "model": {
+    "ready": "Translator: ready",
+    "stub": "Translator: demo mode",
+    "unavailable": "Translator: unavailable",
+    "checking": "Translator: checking…",
+    "readyNote": "The sign model is running ({{version}}).",
+    "stubNote": "No model is loaded, so the translator makes up its answers. Good for trying the site.",
+    "unavailableNote": "Can't reach the translator right now. Everything else works.",
+    "checkingNote": "Checking whether the translator is running."
+  },
   "pages": {
     "translate": "Translate",
     "talk": "Talk",

@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, NavLink } from 'react-router'
 
+import { ModelStatus } from './ModelStatus'
 import { SECTIONS } from './sections'
 
-// The bar at the top of every page: the name, the four sections, settings and the emergency card. It turns to glass
-// once the page scrolls, so the text under it stays readable.
+// The bar at the top of every page: the name, the seven sections, the translator's status, settings and the emergency
+// card. It turns to glass once the page scrolls, so the text under it stays readable.
 export function TopBar({ onEmergency }: { onEmergency: () => void }) {
   const { t } = useTranslation()
   const [scrolled, setScrolled] = useState(false)
@@ -34,6 +35,7 @@ export function TopBar({ onEmergency }: { onEmergency: () => void }) {
         ))}
       </nav>
       <div className="top-actions flex items-center gap-2">
+        <ModelStatus />
         <NavLink to="/settings" className="icon-btn" aria-label={t('nav.settings')} title={t('nav.settings')}>
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
             <path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1" />
