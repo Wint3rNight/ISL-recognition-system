@@ -115,9 +115,10 @@ export class CaptionEngine {
   }
 }
 
-// All the words a whole list of answers makes (an uploaded video's transcript).
+// All the words a whole list of answers makes (an uploaded video's transcript). A video shorter than one window gets a
+// single answer that saw all of it, one whole sign the way the model was trained, so that answer alone can make the word.
 export function captionAll(results: StreamResult[], options: Partial<CaptionOptions> = {}): Word[] {
-  const engine = new CaptionEngine(options)
+  const engine = new CaptionEngine(results.length === 1 ? { ...options, stable: 1, within: 1 } : options)
   const words: Word[] = []
   for (const r of results) {
     const word = engine.push(r)

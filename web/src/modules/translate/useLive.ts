@@ -172,7 +172,8 @@ export function useLive(video: RefObject<HTMLVideoElement | null>, overlay: RefO
       const time = performance.now() - startedAt
       const result = await tracker.track(element)
       if (!running) break
-      const frame = leftHanded.current ? mirror(pack(result)) : pack(result)
+      const packed = pack(result, element.videoWidth, element.videoHeight)
+      const frame = leftHanded.current ? mirror(packed) : packed
       connection.send(time, frame)
       setHandsSeen(hasHands(frame))
       setFramed(shouldersSeen(result))

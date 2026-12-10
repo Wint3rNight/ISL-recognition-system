@@ -1,8 +1,8 @@
 // MediaPipe's landmarks as the 258 numbers the model reads, and the frames as they go over the wire. Pure TypeScript.
 //
 // One frame: the 33 body points as (x, y, z, visibility), then the left hand's 21 points as (x, y, z), then the right
-// hand's. A part MediaPipe didn't find is zeros. Positions are MediaPipe's raw ones (0 to 1 across the image); the model
-// service normalises them the way the training data was.
+// hand's. A part MediaPipe didn't find is zeros. Positions are MediaPipe's (0 to 1 across the image), with y stretched to
+// what a 16:9 picture would give (see pack); the model service normalises them the way the training data was.
 
 export const FEATURES = 258
 const LEFT_HAND = 132
@@ -21,11 +21,16 @@ export interface HolisticLandmarks {
   rightHandLandmarks?: Landmark[]
 }
 
-export function pack(result: HolisticLandmarks): Float32Array {
+// MediaPipe gives x as a share of the picture's width and y as a share of its height, so the same pose gives other
+// numbers on a picture of another shape. The model only saw 1920 x 1080 videos, so y is stretched to what a 16:9
+// picture would give: a 4:3 webcam's y counts 4/3 as much, a portrait phone video's about 3.2 times. `width` and
+// `height` are the picture's size; without them it is taken as 16:9.
+export function pack(result: HolisticLandmarks, width = 16, height = 9): Float32Array {
   const out = new Float32Array(FEATURES)
-  result.poseLandmarks?.slice(0, 33).forEach((p, i) => out.set([p.x, p.y, p.z, p.visibility ?? 0], i * 4))
-  result.leftHandLandmarks?.slice(0, 21).forEach((p, i) => out.set([p.x, p.y, p.z], LEFT_HAND + i * 3))
-  result.rightHandLandmarks?.slice(0, 21).forEach((p, i) => out.set([p.x, p.y, p.z], RIGHT_HAND + i * 3))
+  const stretch = width > 0 && height > 0 ? (16 / 9) * (height / width) : 1
+  result.poseLandmarks?.slice(0, 33).forEach((p, i) => out.set([p.x, p.y * stretch, p.z, p.visibility ?? 0], i * 4))
+  result.leftHandLandmarks?.slice(0, 21).forEach((p, i) => out.set([p.x, p.y * stretch, p.z], LEFT_HAND + i * 3))
+  result.rightHandLandmarks?.slice(0, 21).forEach((p, i) => out.set([p.x, p.y * stretch, p.z], RIGHT_HAND + i * 3))
   return out
 }
 

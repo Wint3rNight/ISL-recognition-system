@@ -15,7 +15,7 @@ export interface Extracted {
 export async function extractFromVideo(video: HTMLVideoElement, tracker: Tracker, leftHanded: boolean, onProgress: (share: number) => void, signal: AbortSignal): Promise<Extracted> {
   const out: Extracted = { times: [], frames: [] }
   const add = async (seconds: number) => {
-    const frame = pack(await tracker.track(video))
+    const frame = pack(await tracker.track(video), video.videoWidth, video.videoHeight)
     out.times.push(seconds * 1000)
     out.frames.push(leftHanded ? mirror(frame) : frame)
     onProgress(Math.min(1, seconds / video.duration))
@@ -23,15 +23,19 @@ export async function extractFromVideo(video: HTMLVideoElement, tracker: Tracker
   video.muted = true
   video.pause()
   await seek(video, 0)
-  if ('requestVideoFrameCallback' in video) await byPlaying(video, add, signal)
-  else await bySeeking(video, add, signal)
+  if ('requestVideoFrameCallback' in video) {
+    // the first picture is already showing after the seek, and playing only reports the pictures after it
+    await add(video.currentTime)
+    await byPlaying(video, add, signal, video.currentTime)
+  } else await bySeeking(video, add, signal)
   onProgress(1)
   return out
 }
 
-function byPlaying(video: HTMLVideoElement, add: (seconds: number) => Promise<void>, signal: AbortSignal): Promise<void> {
+// `after`: the time of the last picture already read, so it isn't read twice.
+function byPlaying(video: HTMLVideoElement, add: (seconds: number) => Promise<void>, signal: AbortSignal, after: number): Promise<void> {
   return new Promise((resolve, reject) => {
-    let last = -1
+    let last = after
     let finished = false
     const finish = (error?: unknown) => {
       if (finished) return
