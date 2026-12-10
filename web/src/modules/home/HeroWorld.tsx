@@ -16,6 +16,8 @@ import { DARK_FROM } from './stops'
 //   glass.
 // Scrolling is smoothed on this page (Lenis), not with reduced motion; with reduced motion the stops stack instead.
 const HOLD = 0.35 // of each stop's scroll spent standing still
+// what counts as the page rather than the world behind it: pointing or clicking here never plays with the world
+const PAGE = 'a, button, input, select, textarea, label, .panel, .stop-preview, .hero-copy, .hero-reveal, .journey-dots, header, nav, dialog, .tabbar'
 
 export function HeroWorld({ rise, journey, stops }: { rise: RefObject<HTMLElement | null>; journey: RefObject<HTMLElement | null>; stops: number }) {
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -138,6 +140,45 @@ export function HeroWorld({ rise, journey, stops }: { rise: RefObject<HTMLElemen
     const lenis = new Lenis({ autoRaf: true, lerp: 0.1 })
     return () => lenis.destroy()
   }, [reduced])
+
+  // The hidden things in the world: over a summit the round cursor shows there's something to play with (data-cursor-play
+  // on <html>), and a click there sends an echo over the clouds. Only over open sky, never over the page's own parts.
+  useEffect(() => {
+    const root = document.documentElement
+    const open = (target: EventTarget | null) => target instanceof Element && !target.closest(PAGE)
+    let last: { x: number; y: number; target: EventTarget | null } | null = null
+    let frame = 0
+    const hint = () => {
+      frame = 0
+      const at = last
+      const playable = !!at && open(at.target) && !!world.current?.summitAt(at.x / innerWidth, at.y / innerHeight)
+      if (playable) root.dataset.cursorPlay = ''
+      else delete root.dataset.cursorPlay
+    }
+    const onMove = (e: PointerEvent) => {
+      if (e.pointerType !== 'mouse') return
+      last = { x: e.clientX, y: e.clientY, target: e.target }
+      if (!frame) frame = requestAnimationFrame(hint)
+    }
+    // scrolling moves the world under a still pointer
+    const onScroll = () => {
+      if (last && !frame) frame = requestAnimationFrame(hint)
+    }
+    const onClick = (e: MouseEvent) => {
+      if (!open(e.target) || getSelection()?.toString()) return
+      world.current?.poke(e.clientX / innerWidth, e.clientY / innerHeight)
+    }
+    addEventListener('pointermove', onMove, { passive: true })
+    addEventListener('scroll', onScroll, { passive: true })
+    addEventListener('click', onClick)
+    return () => {
+      removeEventListener('pointermove', onMove)
+      removeEventListener('scroll', onScroll)
+      removeEventListener('click', onClick)
+      cancelAnimationFrame(frame)
+      delete root.dataset.cursorPlay
+    }
+  }, [])
 
   // nothing drawn once the rise and the journey are scrolled past
   useEffect(() => {

@@ -4,6 +4,7 @@ import { Outlet, useLocation } from 'react-router'
 import i18n from '../i18n'
 import { Toaster } from '../ui/Toast'
 import { applySettings } from './applySettings'
+import { Cursor } from './Cursor'
 import { EmergencyCard } from './EmergencyCard'
 import { RouteFocus } from './RouteFocus'
 import { SceneLayer } from './SceneLayer'
@@ -21,9 +22,9 @@ export function Layout() {
   const [emergency, setEmergency] = useState(false)
 
   useEffect(() => {
-    applySettings({ textSize: settings.textSize, contrast: settings.contrast, motion: settings.motion, handedness: settings.handedness, language: settings.language })
+    applySettings({ textSize: settings.textSize, contrast: settings.contrast, motion: settings.motion, handedness: settings.handedness, language: settings.language, cursor: settings.cursor })
     if (i18n.language !== settings.language) void i18n.changeLanguage(settings.language)
-  }, [settings.textSize, settings.contrast, settings.motion, settings.handedness, settings.language])
+  }, [settings.textSize, settings.contrast, settings.motion, settings.handedness, settings.language, settings.cursor])
 
   useEffect(() => {
     document.documentElement.dataset.section = sectionOf(pathname)
@@ -42,6 +43,7 @@ export function Layout() {
       <EmergencyCard open={emergency} onClose={() => setEmergency(false)} />
       <RouteFocus />
       <Toaster />
+      <Cursor />
     </SceneLayer>
   )
 }

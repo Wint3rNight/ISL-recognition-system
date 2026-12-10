@@ -34,7 +34,7 @@
     "titleAfter": " to anyone.",
     "lede": "Sign to your camera and Ishaara says it out loud. Their answer comes back as text you can read. No account, nothing to install.",
     "start": "Start translating",
-    "quick": "Quick board",
+    "browse": "Browse the signs",
     "credits": "Mountains from real heights: <terrain>Terrain Tiles</terrain> by Mapzen, SRTM and GMTED2010 data courtesy of the U.S. Geological Survey.",
     "scroll": "Scroll to rise",
     "reveal": "Translate, talk, learn and play. All in Indian Sign Language."
@@ -183,6 +183,12 @@
       "right": "Right",
       "left": "Left"
     },
+    "cursor": "Cursor",
+    "cursors": {
+      "custom": "Round",
+      "system": "Standard"
+    },
+    "cursorNote": "The round cursor shows only with a mouse.",
     "handNote": "For a left-handed signer, the translator reads your signing as if it were done with the right hand, which is what it learned from.",
     "language": "Language"
   },

@@ -3,17 +3,37 @@
 // peaks stand out of it); at each step the noise texture says how dense the cloud is, a few steps toward the sun say
 // how much sunlight reaches that point, and the light scattered toward the camera adds up while the cloud in front
 // hides what's behind. Silver edges come from forward scattering, soft bright rims from the "powder" term.
+//
+// The pointer plays with them two ways. Inside the clouds (the first screen) it parts the wisps around the camera,
+// through a small picture of where it has been. Above them it leaves a wake on the sea of clouds: its line of sight
+// each move sweeps a narrow beam from the camera across where the pointer went, which softly lights the cloud it meets
+// (warm by day, silver at night), wherever along the beam that is; the sweeps drift with the clouds and fade over a few
+// seconds, so the pointer leaves an unbroken trail of light on the sea of clouds, however fast it moves. (Parting them doesn't work from up there: a dent the
+// pointer's size is smaller than one billow and, seen that flat, can't be told apart.) A click on a summit sends an
+// echo: three rings of light that spread out over the cloud tops from the peak, each wider and fainter.
 
-import { DataTexture, HalfFloatType, LinearFilter, Matrix4, RedFormat, ShaderMaterial, Vector2, Vector3, WebGLRenderTarget, type DepthTexture, type PerspectiveCamera, type Texture, type WebGLRenderer } from 'three'
+import { Color, DataTexture, HalfFloatType, LinearFilter, Matrix4, RedFormat, ShaderMaterial, Vector2, Vector3, Vector4, WebGLRenderTarget, type DepthTexture, type PerspectiveCamera, type Texture, type WebGLRenderer } from 'three'
 import { Pass } from 'postprocessing'
 
-import { CLOUD_BASE, CLOUD_TOP, LIGHT_COLOR, LIGHT_DIR, LIT_ABOVE, SKY_HORIZON_AWAY, SKY_HORIZON_SUN, SKY_ZENITH, SUN_DIR } from './look'
+import { CLOUD_BASE, CLOUD_TOP, LIGHT_COLOR, LIGHT_DIR, LIT_ABOVE, NIGHT, SKY_HORIZON_AWAY, SKY_HORIZON_SUN, SKY_ZENITH, SUN_DIR } from './look'
 
 const SCALE = 0.5 // of the screen's resolution
 const TRAIL_W = 64 // the pointer's trail, as a small picture of the screen
 const TRAIL_H = 36
 const TRAIL_RADIUS = 0.07 // of the screen's width
 const TRAIL_FADE = 0.95 // kept each frame, so the parted wisps drift closed again
+const WAKE = 12 // sweeps in the wake
+const WAKE_HEIGHT = CLOUD_TOP - 0.35 // about where the beam meets the cloud tops, km
+const WAKE_WIDTH = 0.034 // the beam's radius, per kilometre along it (so radians, seen from the camera)
+const WAKE_STEP = 0.05 // radians the pointer turns the beam before a new sweep starts
+const WAKE_JUMP = 0.35 // radians: a jump bigger than this starts the trail afresh instead of sweeping across
+const WAKE_LIFE = 4 // seconds until a sweep has faded
+const ECHOES = 3 // echoes that can spread at once
+const ECHO_SPEED = 2.3 // how fast a ring spreads, km per second
+const ECHO_LIFE = 7.5 // seconds until an echo has faded out
+const WIND = new Vector3(0.06, 0, 0.015) // how the cloud shapes drift, km per second (see density() below)
+const GLOW_DAY = new Color('#ffd4ac').multiplyScalar(0.42) // the wake's light on the clouds by day, and at night
+const GLOW_NIGHT = new Color('#b4c8ff').multiplyScalar(0.7)
 
 const vertexShader = /* glsl */ `
   varying vec2 vUv;
@@ -46,6 +66,11 @@ const marchShader = /* glsl */ `
   uniform float uBase;
   uniform float uTop;
   uniform float uMist;
+  uniform vec4 uWakeFrom[${WAKE}]; // each sweep: the camera it came from (xyz) and how strong it is (w, 0 when gone)
+  uniform vec4 uWakeA[${WAKE}]; // the beam's direction where the sweep starts (xyz), how far to the cloud tops (w)
+  uniform vec4 uWakeB[${WAKE}]; // and where it ends (xyz)
+  uniform vec3 uGlow;
+  uniform vec4 uEcho[${ECHOES}]; // each echo: its centre (x, z), its age in seconds, 1 while it lasts
   varying vec2 vUv;
 
   const float EXTINCTION = 10.0; // how quickly dense cloud blocks light, per kilometre
@@ -87,6 +112,47 @@ const marchShader = /* glsl */ `
     return uMist * wisp * wisp * 0.24 * smoothstep(1.7, 0.1, near) * smoothstep(0.02, 0.15, near);
   }
 
+  // How much of the wake's light reaches p: for each sweep, by how close p is to the nearest beam in it (the beam
+  // widens with distance, so it's about the same size on screen near or far), with a ragged edge from the noise.
+  float glowAt(vec3 p, float wobble) {
+    float glow = 0.0;
+    for (int i = 0; i < ${WAKE}; i++) {
+      vec4 from = uWakeFrom[i];
+      if (from.w <= 0.0) continue;
+      vec3 v = p - from.xyz;
+      vec3 a = uWakeA[i].xyz;
+      vec3 ab = uWakeB[i].xyz - a;
+      float s = clamp(dot(normalize(v) - a, ab) / max(dot(ab, ab), 1e-8), 0.0, 1.0);
+      vec3 beam = normalize(a + ab * s);
+      float along = dot(v, beam);
+      if (along <= 0.0) continue;
+      float x = length(v - beam * along) / (along * ${WAKE_WIDTH});
+      float k = smoothstep(1.0, 0.0, x + wobble * 0.35);
+      glow += from.w * k * k;
+    }
+    return min(glow, 1.2);
+  }
+
+  // How much echo light reaches p: each echo's three rings, half a second apart, spreading at a steady speed, widening
+  // and fading as they go.
+  float echoAt(vec3 p, float wobble) {
+    float glow = 0.0;
+    for (int i = 0; i < ${ECHOES}; i++) {
+      vec4 e = uEcho[i];
+      if (e.w <= 0.0) continue;
+      float dist = length(p.xz - e.xy) + wobble * 0.35;
+      for (int k = 0; k < 3; k++) {
+        float age = e.z - float(k) * 0.5;
+        if (age <= 0.0) continue;
+        float width = 0.35 + age * 0.1;
+        float fade = exp(-age * 0.38) * (1.0 - float(k) * 0.3) * smoothstep(0.0, 0.25, age);
+        float k2 = smoothstep(width, 0.0, abs(dist - age * ${ECHO_SPEED}));
+        glow += fade * k2 * k2;
+      }
+    }
+    return glow;
+  }
+
   void main() {
     vec4 v = uInverseProjection * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
     vec3 viewDir = normalize(v.xyz / v.w);
@@ -107,6 +173,34 @@ const marchShader = /* glsl */ `
     }
     t1 = min(t1, min(sceneT, MAX_DISTANCE));
     if (t1 <= t0) { gl_FragColor = vec4(0.0); return; }
+
+    // whether this ray looks anywhere near a beam's spot on the clouds (most don't, and skip the wake)
+    // whether this ray crosses the cloud tops anywhere near an echo's rings (most don't, and skip them)
+    bool echoOn = false;
+    if (uCamera.y > uTop && dir.y < 0.0) {
+      vec2 a = (uCamera + dir * t0).xz;
+      vec2 b = (uCamera + dir * min(t1, (uTop - 1.2 - uCamera.y) / dir.y)).xz;
+      for (int i = 0; i < ${ECHOES}; i++) {
+        vec4 e = uEcho[i];
+        if (e.w <= 0.0) continue;
+        vec2 ab = b - a;
+        float k = clamp(dot(e.xy - a, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
+        float nearest = length(a + ab * k - e.xy);
+        float farthest = max(length(a - e.xy), length(b - e.xy));
+        float outer = e.z * ${ECHO_SPEED} + 1.5;
+        float inner = (e.z - 1.0) * ${ECHO_SPEED} - 1.5;
+        if (nearest < outer && farthest > inner) echoOn = true;
+      }
+    }
+
+    bool wakeOn = false;
+    for (int i = 0; i < ${WAKE}; i++) {
+      if (uWakeFrom[i].w <= 0.0) continue;
+      vec3 ua = normalize(uWakeFrom[i].xyz + uWakeA[i].xyz * uWakeA[i].w - uCamera);
+      vec3 uab = normalize(uWakeFrom[i].xyz + uWakeB[i].xyz * uWakeA[i].w - uCamera) - ua;
+      float s = clamp(dot(dir - ua, uab) / max(dot(uab, uab), 1e-8), 0.0, 1.0);
+      if (dot(dir, normalize(ua + uab * s)) > cos(${WAKE_WIDTH} * 4.0)) wakeOn = true;
+    }
 
     float cosLight = dot(dir, uLight);
     float phase = 0.08 + mix(hg(cosLight, 0.55), hg(cosLight, -0.15), 0.4);
@@ -152,6 +246,11 @@ const marchShader = /* glsl */ `
         float h = (p.y - uBase) / (uTop - uBase);
         vec3 ambient = mix(uHorizonAway * 0.45, mix(uHorizonSun, uZenith, 0.5) * 0.9, h);
         vec3 lit = uLightColor * sun * phase * 9.0 * mix(0.55, 1.0, powder) + ambient * (0.45 + 0.65 * h);
+        if ((wakeOn || echoOn) && cloud > 0.002) {
+          float wobble = texture(tNoise, p * 0.45).g - 0.5;
+          float glow = (wakeOn ? glowAt(p, wobble) : 0.0) + (echoOn ? echoAt(p, wobble) * 2.8 : 0.0);
+          lit += uGlow * min(glow, 3.0) * smoothstep(0.1, 0.5, h);
+        }
         float pass_ = exp(-sigma * dt);
         float share = transmittance * (1.0 - pass_);
         light += lit * share;
@@ -229,6 +328,16 @@ export class CloudPass extends Pass {
   private readonly trail = new DataTexture(this.trailData, TRAIL_W, TRAIL_H, RedFormat)
   private lastPointer: { x: number; y: number } | null = null
   private trailAlive = false
+  // the wake: each sweep's camera, the beam's direction at its start and end, the distance to the cloud tops and its
+  // birth time; the beam's direction when the last sweep ended; and where the pointer moved to since the last frame
+  private readonly sweeps = Array.from({ length: WAKE }, () => ({ from: new Vector3(), a: new Vector3(), b: new Vector3(), reach: 0, born: -1e9 }))
+  private lastBeam: Vector3 | null = null
+  private wakeNext = 0
+  private moved: { x: number; y: number } | null = null
+  private readonly echoes = Array.from({ length: ECHOES }, () => ({ x: 0, z: 0, born: -1e9 }))
+  private echoNext = 0
+  private readonly ray = new Vector3()
+  private readonly eye = new Vector3()
   private readonly view: PerspectiveCamera
   private frame = 0
   // the world's clock, in seconds: the clouds drift with it
@@ -266,6 +375,11 @@ export class CloudPass extends Pass {
         uBase: { value: CLOUD_BASE },
         uTop: { value: CLOUD_TOP },
         uMist: { value: 0 },
+        uWakeFrom: { value: Array.from({ length: WAKE }, () => new Vector4()) },
+        uWakeA: { value: Array.from({ length: WAKE }, () => new Vector4()) },
+        uWakeB: { value: Array.from({ length: WAKE }, () => new Vector4()) },
+        uEcho: { value: Array.from({ length: ECHOES }, () => new Vector4()) },
+        uGlow: { value: new Color() },
       },
     })
     this.composite = new ShaderMaterial({
@@ -303,10 +417,67 @@ export class CloudPass extends Pass {
     const steps = Math.max(1, Math.ceil(Math.hypot(x - from.x, y - from.y) / (TRAIL_RADIUS * 0.4)))
     for (let i = 1; i <= steps; i++) this.stamp(from.x + ((x - from.x) * i) / steps, from.y + ((y - from.y) * i) / steps)
     this.lastPointer = { x, y }
+    this.moved = { x, y }
   }
 
   pointerLeft() {
     this.lastPointer = null
+    this.lastBeam = null
+  }
+
+  // Sweeps the beam from where the pointer last was to where it is now, if the camera is above the clouds and the
+  // pointer has turned the beam far enough; a big jump starts afresh. Run each frame, with the camera where it's drawn.
+  private dropWake() {
+    const at = this.moved
+    this.moved = null
+    if (!at) return
+    this.eye.setFromMatrixPosition(this.view.matrixWorld)
+    if (this.eye.y <= CLOUD_TOP) return
+    this.ray.set(at.x * 2 - 1, 1 - at.y * 2, 0.5).unproject(this.view).sub(this.eye).normalize()
+    if (this.ray.y >= -1e-3) return
+    const t = (WAKE_HEIGHT - this.eye.y) / this.ray.y
+    if (t > 40) return
+    const turned = this.lastBeam ? this.lastBeam.angleTo(this.ray) : Infinity
+    if (turned < WAKE_STEP) return
+    const sweep = this.sweeps[this.wakeNext]
+    this.wakeNext = (this.wakeNext + 1) % WAKE
+    sweep.from.copy(this.eye)
+    sweep.a.copy(this.lastBeam && turned < WAKE_JUMP ? this.lastBeam : this.ray)
+    sweep.b.copy(this.ray)
+    sweep.reach = t
+    sweep.born = this.time
+    this.lastBeam = this.ray.clone()
+  }
+
+  // An echo from the summit at (x, z): replaces the oldest if three are already spreading.
+  echo(x: number, z: number) {
+    const echo = this.echoes[this.echoNext]
+    this.echoNext = (this.echoNext + 1) % ECHOES
+    echo.x = x
+    echo.z = z
+    echo.born = this.time
+  }
+
+  private updateEchoes() {
+    const uniforms = this.march.uniforms.uEcho.value as Vector4[]
+    this.echoes.forEach((echo, i) => {
+      const age = this.time - echo.born
+      uniforms[i].set(echo.x - WIND.x * age, echo.z - WIND.z * age, age, age >= 0 && age < ECHO_LIFE ? 1 : 0)
+    })
+  }
+
+  // each sweep's strength: in quickly, held a moment, then fading; carried along with the drifting clouds
+  private updateWake() {
+    const from = this.march.uniforms.uWakeFrom.value as Vector4[]
+    const a = this.march.uniforms.uWakeA.value as Vector4[]
+    const b = this.march.uniforms.uWakeB.value as Vector4[]
+    this.sweeps.forEach((sweep, i) => {
+      const age = this.time - sweep.born
+      const strength = age < 0 || age > WAKE_LIFE ? 0 : Math.min(1, age / 0.15) * Math.min(1, (WAKE_LIFE - age) / (WAKE_LIFE - 0.7))
+      from[i].set(sweep.from.x - WIND.x * age, sweep.from.y, sweep.from.z - WIND.z * age, strength * strength * (3 - 2 * strength))
+      a[i].set(sweep.a.x, sweep.a.y, sweep.a.z, sweep.reach)
+      b[i].set(sweep.b.x, sweep.b.y, sweep.b.z, 0)
+    })
   }
 
   private stamp(x: number, y: number) {
@@ -344,6 +515,10 @@ export class CloudPass extends Pass {
     u.uTime.value = this.time
     u.uFrame.value = this.frame++
     u.uMist.value = this.mist
+    u.uGlow.value.lerpColors(GLOW_DAY, GLOW_NIGHT, NIGHT.value)
+    this.dropWake()
+    this.updateWake()
+    this.updateEchoes()
     if (this.trailAlive) {
       let any = false
       for (let i = 0; i < this.trailData.length; i++) {

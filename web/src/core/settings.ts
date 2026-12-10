@@ -5,6 +5,7 @@ export type Contrast = 'normal' | 'high'
 export type Motion = 'system' | 'reduced' | 'full'
 export type Handedness = 'right' | 'left'
 export type Language = 'en' | 'hi'
+export type Cursor = 'custom' | 'system'
 
 export interface Settings {
   textSize: TextSize
@@ -12,6 +13,7 @@ export interface Settings {
   motion: Motion
   handedness: Handedness
   language: Language
+  cursor: Cursor
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -20,4 +22,5 @@ export const DEFAULT_SETTINGS: Settings = {
   motion: 'system',
   handedness: 'right',
   language: 'en',
+  cursor: 'custom',
 }

@@ -55,7 +55,7 @@ export default function HomePage() {
               <ButtonLink variant="primary" to="/translate">
                 {t('home.start')}
               </ButtonLink>
-              <ButtonLink to="/talk/quick">{t('home.quick')}</ButtonLink>
+              <ButtonLink to="/dictionary">{t('home.browse')}</ButtonLink>
             </div>
             <p className="hero-cue mt-10" aria-hidden="true">
               {t('home.scroll')}

@@ -3,7 +3,7 @@
 // mesh is added to the lighting; the low evening sun lights the ridges from the side while the sky lights the shadows;
 // and distance adds haze in the sky's own colours, thicker low down, so the far peaks fade into the air.
 
-import { Mesh, PlaneGeometry, ShaderMaterial } from 'three'
+import { Mesh, PlaneGeometry, ShaderMaterial, Vector4 } from 'three'
 
 import heightsUrl from './assets/himalaya.bin?url'
 import { LIGHT_COLOR, LIGHT_DIR, LIT_ABOVE, SKY_HORIZON_AWAY, SKY_HORIZON_SUN, SKY_ZENITH, SUN_DIR } from './look'
@@ -36,6 +36,7 @@ const fragmentShader = /* glsl */ `
   uniform vec3 uHorizonSun;
   uniform vec3 uHorizonAway;
   uniform float uSnowLine;
+  uniform vec4 uFlash; // a clicked summit's flash: where (x, z), how wide (km), how bright now
   varying vec3 vWorld;
   varying vec3 vNormal;
 
@@ -79,6 +80,7 @@ const fragmentShader = /* glsl */ `
     float lit = max(dot(n, uLight) * 0.85 + 0.15, 0.0) * smoothstep(uLitAbove - 0.35, uLitAbove + 0.35, vWorld.y);
     vec3 skyLight = mix(horizon * 0.5, uZenith * 1.6, n.y * 0.5 + 0.5);
     vec3 col = albedo * (uLightColor * lit * 2.6 + skyLight * 0.9);
+    col += albedo * vec3(1.0, 0.9, 0.8) * uFlash.w * smoothstep(uFlash.z, 0.0, length(vWorld.xz - uFlash.xy));
     float dist = length(vWorld - cameraPosition);
     float thickness = 0.03 * exp(-(vWorld.y - 4.0) * 0.4);
     col = mix(col, horizon * 0.95, 1.0 - exp(-dist * thickness));
@@ -89,6 +91,10 @@ const fragmentShader = /* glsl */ `
 
 export interface Terrain {
   readonly mesh: Mesh
+  // the ground's height (km) at (x, z), as the mesh has it; the sunk edge height outside it
+  heightAt(x: number, z: number): number
+  // lights up the ground within `radius` km of (x, z), by `strength` (0 for none)
+  flash(x: number, z: number, radius: number, strength: number): void
   dispose(): void
 }
 
@@ -110,6 +116,9 @@ export async function loadTerrain(): Promise<Terrain> {
     }
   }
   geometry.computeVertexNormals()
+  // the heights the mesh ended up with, row by row from the north edge, for heightAt()
+  const heights = new Float32Array(COLUMNS * ROWS)
+  for (let i = 0; i < heights.length; i++) heights[i] = position.getY(i)
   const material = new ShaderMaterial({
     vertexShader,
     fragmentShader,
@@ -123,11 +132,28 @@ export async function loadTerrain(): Promise<Terrain> {
       uHorizonSun: { value: SKY_HORIZON_SUN },
       uHorizonAway: { value: SKY_HORIZON_AWAY },
       uSnowLine: { value: SNOW_LINE_KM },
+      uFlash: { value: new Vector4() },
     },
   })
   const mesh = new Mesh(geometry, material)
   return {
     mesh,
+    heightAt(x, z) {
+      const u = ((x + WIDTH_KM / 2) / WIDTH_KM) * (COLUMNS - 1)
+      const v = ((z + DEPTH_KM / 2) / DEPTH_KM) * (ROWS - 1)
+      if (u < 0 || v < 0 || u >= COLUMNS - 1 || v >= ROWS - 1) return EDGE_KM
+      const c = Math.floor(u)
+      const r = Math.floor(v)
+      const fu = u - c
+      const fv = v - r
+      const at = (row: number, column: number) => heights[row * COLUMNS + column]
+      const top = at(r, c) + (at(r, c + 1) - at(r, c)) * fu
+      const bottom = at(r + 1, c) + (at(r + 1, c + 1) - at(r + 1, c)) * fu
+      return top + (bottom - top) * fv
+    },
+    flash(x, z, radius, strength) {
+      material.uniforms.uFlash.value.set(x, z, radius, strength)
+    },
     dispose() {
       geometry.dispose()
       material.dispose()

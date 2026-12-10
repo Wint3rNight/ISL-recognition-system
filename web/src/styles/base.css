@@ -496,6 +496,71 @@
     text-underline-offset: 2px;
   }
 
+  /* ---- the round cursor (app/Cursor.tsx). While it's on, the normal arrow is hidden everywhere except in text
+     fields, and whenever a dialog is open: dialogs sit above everything on the page, the round cursor too. ---- */
+  html[data-cursor-on]:not(:has(dialog[open])),
+  html[data-cursor-on]:not(:has(dialog[open])) * {
+    cursor: none !important;
+  }
+  html[data-cursor-on] :is(input:not([type='radio'], [type='checkbox'], [type='range'], [type='button'], [type='submit'], [type='file'], [type='color']), textarea, [contenteditable='true']) {
+    cursor: text !important;
+  }
+  .cursor-dot,
+  .cursor-ring {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 100;
+    pointer-events: none;
+    mix-blend-mode: difference; /* white, inverted against what's behind: shows on light and dark alike */
+    opacity: 0;
+    transition: opacity 0.2s;
+  }
+  .cursor-dot[data-shown='true'],
+  .cursor-ring[data-shown='true'] {
+    opacity: 1;
+  }
+  html:has(dialog[open]) :is(.cursor-dot, .cursor-ring) {
+    opacity: 0;
+  }
+  .cursor-dot {
+    width: 7px;
+    height: 7px;
+    margin: -3.5px 0 0 -3.5px;
+    border-radius: 50%;
+    background: #fff;
+  }
+  .cursor-ring {
+    width: 34px;
+    height: 34px;
+    margin: -17px 0 0 -17px;
+  }
+  .cursor-ring::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1.5px #fff;
+    transition:
+      transform 0.4s var(--ease),
+      background-color 0.25s,
+      box-shadow 0.25s;
+  }
+  .cursor-ring[data-state='hover']::before {
+    transform: scale(1.5);
+    background-color: rgb(255 255 255 / 0.14);
+  }
+  .cursor-ring[data-state='down']::before {
+    transform: scale(0.72);
+  }
+  /* over something hidden in the world that you can play with */
+  html[data-cursor-play] .cursor-ring:not([data-state='down'])::before {
+    transform: scale(1.25);
+    box-shadow:
+      inset 0 0 0 1.5px #fff,
+      0 0 16px 2px rgb(255 255 255 / 0.45);
+  }
+
   /* ---- the journey: a tall section whose stage stays pinned while it scrolls. Inside it the stops sit side by side,
      one screen wide each, and the track holding them slides sideways by --s (the stop shown, set by the page). ---- */
   .journey {

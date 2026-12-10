@@ -37,6 +37,7 @@ export default function SettingsPage() {
         <Choice setting="textSize" legend={t('settings.textSize')} options={(['normal', 'large', 'larger'] as const).map((v) => ({ value: v, label: t(`settings.textSizes.${v}`) }))} />
         <Choice setting="contrast" legend={t('settings.contrast')} options={(['normal', 'high'] as const).map((v) => ({ value: v, label: t(`settings.contrasts.${v}`) }))} />
         <Choice setting="motion" legend={t('settings.motion')} options={(['system', 'reduced', 'full'] as const).map((v) => ({ value: v, label: t(`settings.motions.${v}`) }))} />
+        <Choice setting="cursor" legend={t('settings.cursor')} note={t('settings.cursorNote')} options={(['custom', 'system'] as const).map((v) => ({ value: v, label: t(`settings.cursors.${v}`) }))} />
         <Choice setting="handedness" legend={t('settings.handedness')} note={t('settings.handNote')} options={(['right', 'left'] as const).map((v) => ({ value: v, label: t(`settings.hands.${v}`) }))} />
       </Panel>
     </div>

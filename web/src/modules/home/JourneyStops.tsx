@@ -56,7 +56,7 @@ export function JourneyStops({ ref }: { ref: RefObject<HTMLElement | null> }) {
                   <p className="stop-soon">{t('journey.soon')}</p>
                 )}
               </div>
-              {stop.to && <Preview kind={stop.key} />}
+              {stop.preview && <Preview kind={stop.key} />}
             </article>
           ))}
         </div>
