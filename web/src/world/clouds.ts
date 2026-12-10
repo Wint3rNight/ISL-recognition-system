@@ -24,7 +24,7 @@ const TRAIL_RADIUS = 0.07 // of the screen's width
 const TRAIL_FADE = 0.95 // kept each frame, so the parted wisps drift closed again
 const WAKE = 12 // sweeps in the wake
 const WAKE_HEIGHT = CLOUD_TOP - 0.35 // about where the beam meets the cloud tops, km
-const WAKE_WIDTH = 0.034 // the beam's radius, per kilometre along it (so radians, seen from the camera)
+const WAKE_WIDTH = 0.028 // the beam's radius, per kilometre along it (so radians, seen from the camera)
 const WAKE_STEP = 0.05 // radians the pointer turns the beam before a new sweep starts
 const WAKE_JUMP = 0.35 // radians: a jump bigger than this starts the trail afresh instead of sweeping across
 const WAKE_LIFE = 4 // seconds until a sweep has faded
@@ -32,8 +32,8 @@ const ECHOES = 3 // echoes that can spread at once
 const ECHO_SPEED = 2.3 // how fast a ring spreads, km per second
 const ECHO_LIFE = 7.5 // seconds until an echo has faded out
 const WIND = new Vector3(0.06, 0, 0.015) // how the cloud shapes drift, km per second (see density() below)
-const GLOW_DAY = new Color('#ffd4ac').multiplyScalar(0.42) // the wake's light on the clouds by day, and at night
-const GLOW_NIGHT = new Color('#b4c8ff').multiplyScalar(0.7)
+const GLOW_DAY = new Color('#ffd4ac').multiplyScalar(0.8) // the wake's light on the clouds by day, and at night
+const GLOW_NIGHT = new Color('#b4c8ff').multiplyScalar(1.0)
 
 const vertexShader = /* glsl */ `
   varying vec2 vUv;
@@ -249,7 +249,10 @@ const marchShader = /* glsl */ `
         if ((wakeOn || echoOn) && cloud > 0.002) {
           float wobble = texture(tNoise, p * 0.45).g - 0.5;
           float glow = (wakeOn ? glowAt(p, wobble) : 0.0) + (echoOn ? echoAt(p, wobble) * 2.8 : 0.0);
-          lit += uGlow * min(glow, 3.0) * smoothstep(0.1, 0.5, h);
+          // like light through a gap in higher cloud: it catches the tops of the billows and leaves the hollows
+          // between them dark, so the cloud's own shape shows instead of a flat patch
+          float tops = smoothstep(0.12, 0.78, h);
+          lit += uGlow * min(glow, 3.0) * tops * mix(0.35, 1.0, powder);
         }
         float pass_ = exp(-sigma * dt);
         float share = transmittance * (1.0 - pass_);
