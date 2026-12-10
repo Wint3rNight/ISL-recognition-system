@@ -10,7 +10,7 @@ import { createPost } from './post'
 import { createRig, OFFSET } from './rig'
 import { createSky } from './sky'
 import { createStage } from './stage'
-import { aimMoon, CLOUD_TOP, setEvening } from './look'
+import { aimMoon, CLOUD_BASE, setEvening } from './look'
 import { loadTerrain, type Terrain } from './terrain'
 
 export interface WorldOptions {
@@ -28,13 +28,14 @@ export interface WorldController {
   // false while the hero is off screen: nothing is drawn
   setActive(active: boolean): void
   // whether a summit standing out of the clouds is under the point (x, y), 0 to 1 from the top left of the screen
-  summitAt(x: number, y: number): boolean
+  // (the answer comes a frame or so later: the clouds are asked how much they cover that point)
+  summitAt(x: number, y: number): Promise<boolean>
   // a click at (x, y): on a summit, an echo spreads over the clouds from it (not with reduced motion)
   poke(x: number, y: number): void
   dispose(): void
 }
 
-const SUMMIT_REACH = 28 // km: summits further than this can't be played with
+const SUMMIT_REACH = 50 // km: summits further than this can't be played with
 
 // Null when the browser can't draw it (no WebGL2); the page's CSS sky stays instead.
 export async function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Promise<WorldController | null> {
@@ -85,10 +86,10 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions)
   addEventListener('pointermove', onPointer, { passive: true })
   document.documentElement.addEventListener('pointerleave', onLeave)
 
-  // Where the line of sight through (x, y) first meets the mountains, if that's above the clouds (so it can be seen)
-  // and near enough for an echo to show (further out its rings are slivers in the haze): steps out along it over the
-  // height map, longer steps further away, then narrows down on the crossing.
+  // Where the line of sight through (x, y) first meets the mountains, within reach: steps out along it over the height map, longer steps further
+  // away, then narrows down on the crossing. Whether the clouds hide that spot is for playable() to find out.
   const camera = stage.camera
+  const renderer = stage.renderer
   const eye = new Vector3()
   const ray = new Vector3()
   const point = new Vector3()
@@ -99,7 +100,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions)
     let near = 0
     for (let t = 0.2; t < SUMMIT_REACH; t += 0.05 + t * 0.012) {
       point.copy(eye).addScaledVector(ray, t)
-      if (point.y < CLOUD_TOP - 0.8) return null // down into the cloud sea (its surface is mostly below the layer's top) before reaching a peak
+      if (point.y < CLOUD_BASE) return null // under the clouds: nothing down there can be seen
       if (point.y <= terrain.heightAt(point.x, point.z)) {
         let far = t
         for (let i = 0; i < 6; i++) {
@@ -115,14 +116,22 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions)
     return null
   }
 
+  // a summit under (x, y) that the clouds don't hide (they cover less than 40% of that point), or null
+  async function playable(x: number, y: number): Promise<Vector3 | null> {
+    if (reduced) return null
+    const hit = summit(x, y)?.clone()
+    if (!hit) return null
+    return (await clouds.coverAt(renderer, x, y)) < 0.4 ? hit : null
+  }
+
   // the last clicked summit flashes briefly as its echo sets off
-  const flash = { x: 0, z: 0, at: -1e9 }
+  const flash = { x: 0, z: 0, radius: 1.3, at: -1e9 }
 
   let disposed = false
   stage.onFrame((dt, time) => {
     clouds.time = time
     const since = time - flash.at
-    terrain?.flash(flash.x, flash.z, 1.3, since < 0 || since > 1 ? 0 : Math.min(1, since / 0.08) * (1 - since) ** 2 * 0.9)
+    terrain?.flash(flash.x, flash.z, flash.radius, since < 0 || since > 1 ? 0 : Math.min(1, since / 0.08) * (1 - since) ** 2 * 0.9)
     clouds.mist = 1 - Math.min(1, progress / 0.45) ** 2
     const k = 1 - Math.exp(-dt * 2.5)
     lean.x += (pointer.x - lean.x) * k
@@ -155,17 +164,19 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions)
     setActive(active) {
       stage.setActive(active)
     },
-    summitAt(x, y) {
-      return !reduced && summit(x, y) !== null
+    async summitAt(x, y) {
+      return (await playable(x, y)) !== null
     },
     poke(x, y) {
-      if (reduced) return
-      const hit = summit(x, y)
-      if (!hit) return
-      clouds.echo(hit.x, hit.z)
-      flash.x = hit.x
-      flash.z = hit.z
-      flash.at = clouds.time
+      void playable(x, y).then((hit) => {
+        if (!hit || disposed) return
+        const distance = hit.distanceTo(camera.position)
+        clouds.echo(hit.x, hit.z, distance)
+        flash.x = hit.x
+        flash.z = hit.z
+        flash.radius = 1.3 * Math.max(1, distance / 12) // a far summit's flash is wider, so it shows
+        flash.at = clouds.time
+      })
     },
     dispose() {
       disposed = true

@@ -148,12 +148,20 @@ export function HeroWorld({ rise, journey, stops }: { rise: RefObject<HTMLElemen
     const open = (target: EventTarget | null) => target instanceof Element && !target.closest(PAGE)
     let last: { x: number; y: number; target: EventTarget | null } | null = null
     let frame = 0
+    let asked = 0
+    const show = (playable: boolean) => {
+      if (playable) root.dataset.cursorPlay = ''
+      else delete root.dataset.cursorPlay
+    }
     const hint = () => {
       frame = 0
       const at = last
-      const playable = !!at && open(at.target) && !!world.current?.summitAt(at.x / innerWidth, at.y / innerHeight)
-      if (playable) root.dataset.cursorPlay = ''
-      else delete root.dataset.cursorPlay
+      const ask = ++asked
+      if (!at || !open(at.target) || !world.current) return show(false)
+      // the world answers a frame or so later; only the newest answer counts
+      void world.current.summitAt(at.x / innerWidth, at.y / innerHeight).then((playable) => {
+        if (ask === asked) show(playable)
+      })
     }
     const onMove = (e: PointerEvent) => {
       if (e.pointerType !== 'mouse') return

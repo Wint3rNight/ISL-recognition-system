@@ -12,7 +12,7 @@
 // pointer's size is smaller than one billow and, seen that flat, can't be told apart.) A click on a summit sends an
 // echo: three rings of light that spread out over the cloud tops from the peak, each wider and fainter.
 
-import { Color, DataTexture, HalfFloatType, LinearFilter, Matrix4, RedFormat, ShaderMaterial, Vector2, Vector3, Vector4, WebGLRenderTarget, type DepthTexture, type PerspectiveCamera, type Texture, type WebGLRenderer } from 'three'
+import { Color, DataTexture, DataUtils, HalfFloatType, LinearFilter, Matrix4, RedFormat, ShaderMaterial, Vector2, Vector3, Vector4, WebGLRenderTarget, type DepthTexture, type PerspectiveCamera, type Texture, type WebGLRenderer } from 'three'
 import { Pass } from 'postprocessing'
 
 import { CLOUD_BASE, CLOUD_TOP, LIGHT_COLOR, LIGHT_DIR, LIT_ABOVE, NIGHT, SKY_HORIZON_AWAY, SKY_HORIZON_SUN, SKY_ZENITH, SUN_DIR } from './look'
@@ -70,7 +70,7 @@ const marchShader = /* glsl */ `
   uniform vec4 uWakeA[${WAKE}]; // the beam's direction where the sweep starts (xyz), how far to the cloud tops (w)
   uniform vec4 uWakeB[${WAKE}]; // and where it ends (xyz)
   uniform vec3 uGlow;
-  uniform vec4 uEcho[${ECHOES}]; // each echo: its centre (x, z), its age in seconds, 1 while it lasts
+  uniform vec4 uEcho[${ECHOES}]; // each echo: its centre (x, z), its age in seconds, its size while it lasts (0 after)
   varying vec2 vUv;
 
   const float EXTINCTION = 10.0; // how quickly dense cloud blocks light, per kilometre
@@ -134,13 +134,13 @@ const marchShader = /* glsl */ `
   }
 
   // How much echo light reaches p: each echo's three rings, half a second apart, spreading at a steady speed, widening
-  // and fading as they go.
+  // and fading as they go. A far summit's rings are bigger and faster, so they look about the same on screen.
   float echoAt(vec3 p, float wobble) {
     float glow = 0.0;
     for (int i = 0; i < ${ECHOES}; i++) {
       vec4 e = uEcho[i];
       if (e.w <= 0.0) continue;
-      float dist = length(p.xz - e.xy) + wobble * 0.35;
+      float dist = (length(p.xz - e.xy) + wobble * 0.35 * e.w) / e.w;
       for (int k = 0; k < 3; k++) {
         float age = e.z - float(k) * 0.5;
         if (age <= 0.0) continue;
@@ -187,8 +187,8 @@ const marchShader = /* glsl */ `
         float k = clamp(dot(e.xy - a, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
         float nearest = length(a + ab * k - e.xy);
         float farthest = max(length(a - e.xy), length(b - e.xy));
-        float outer = e.z * ${ECHO_SPEED} + 1.5;
-        float inner = (e.z - 1.0) * ${ECHO_SPEED} - 1.5;
+        float outer = (e.z * ${ECHO_SPEED} + 1.5) * e.w;
+        float inner = ((e.z - 1.0) * ${ECHO_SPEED} - 1.5) * e.w;
         if (nearest < outer && farthest > inner) echoOn = true;
       }
     }
@@ -337,7 +337,7 @@ export class CloudPass extends Pass {
   private lastBeam: Vector3 | null = null
   private wakeNext = 0
   private moved: { x: number; y: number } | null = null
-  private readonly echoes = Array.from({ length: ECHOES }, () => ({ x: 0, z: 0, born: -1e9 }))
+  private readonly echoes = Array.from({ length: ECHOES }, () => ({ x: 0, z: 0, size: 1, born: -1e9 }))
   private echoNext = 0
   private readonly ray = new Vector3()
   private readonly eye = new Vector3()
@@ -452,12 +452,30 @@ export class CloudPass extends Pass {
     this.lastBeam = this.ray.clone()
   }
 
-  // An echo from the summit at (x, z): replaces the oldest if three are already spreading.
-  echo(x: number, z: number) {
+  // How much the clouds cover the screen at (x, y), 0 to 1 from the top left: 0 clear, 1 solid cloud, as last drawn.
+  // Read back from the graphics card without waiting for it, so the answer comes a frame or so later; 0 if the
+  // card can't be read from.
+  async coverAt(renderer: WebGLRenderer, x: number, y: number): Promise<number> {
+    const target = this.history[0]
+    const px = Math.min(target.width - 1, Math.max(0, Math.floor(x * target.width)))
+    const py = Math.min(target.height - 1, Math.max(0, Math.floor((1 - y) * target.height)))
+    const pixel = new Uint16Array(4)
+    try {
+      await renderer.readRenderTargetPixelsAsync(target, px, py, 1, 1, pixel)
+    } catch {
+      return 0
+    }
+    return DataUtils.fromHalfFloat(pixel[3])
+  }
+
+  // An echo from the summit at (x, z), `distance` km from the camera: replaces the oldest if three are already
+  // spreading. Beyond 12 km the rings grow with the distance.
+  echo(x: number, z: number, distance: number) {
     const echo = this.echoes[this.echoNext]
     this.echoNext = (this.echoNext + 1) % ECHOES
     echo.x = x
     echo.z = z
+    echo.size = Math.max(1, distance / 12)
     echo.born = this.time
   }
 
@@ -465,7 +483,7 @@ export class CloudPass extends Pass {
     const uniforms = this.march.uniforms.uEcho.value as Vector4[]
     this.echoes.forEach((echo, i) => {
       const age = this.time - echo.born
-      uniforms[i].set(echo.x - WIND.x * age, echo.z - WIND.z * age, age, age >= 0 && age < ECHO_LIFE ? 1 : 0)
+      uniforms[i].set(echo.x - WIND.x * age, echo.z - WIND.z * age, age, age >= 0 && age < ECHO_LIFE ? echo.size : 0)
     })
   }
 
