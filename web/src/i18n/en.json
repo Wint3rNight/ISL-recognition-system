@@ -26,11 +26,18 @@
   },
   "home": {
     "titleBefore": "Say ",
-    "word": "hello",
+    "words": {
+      "hello": "hello",
+      "thanks": "thank you",
+      "night": "good night"
+    },
     "titleAfter": " to anyone.",
     "lede": "Sign to your camera and Ishaara says it out loud. Their answer comes back as text you can read. No account, nothing to install.",
     "start": "Start translating",
-    "quick": "Quick board"
+    "quick": "Quick board",
+    "credits": "Mountains from real heights: <terrain>Terrain Tiles</terrain> by Mapzen, SRTM and GMTED2010 data courtesy of the U.S. Geological Survey.",
+    "scroll": "Scroll to rise",
+    "reveal": "Translate, talk, learn and play. All in Indian Sign Language."
   },
   "model": {
     "ready": "Translator: ready",
@@ -178,5 +185,112 @@
     },
     "handNote": "For a left-handed signer, the translator reads your signing as if it were done with the right hand, which is what it learned from.",
     "language": "Language"
+  },
+  "journey": {
+    "soon": "Coming soon",
+    "translate": {
+      "title": "Your signs, as words.",
+      "line": "Sign at your camera and the words appear as you go, then a sentence it can say out loud. Got a video? Upload it and get subtitles.",
+      "proof": [
+        "262 signs",
+        "A word about 2 s after you sign it",
+        "Your video never leaves your device"
+      ],
+      "cta": "Open the translator"
+    },
+    "talk": {
+      "title": "No camera? Tap to talk.",
+      "line": "Ready phrases for the doctor, the counter and the station. An emergency card in English and Hindi, one tap away on every page.",
+      "proof": [
+        "English and हिन्दी",
+        "No camera needed"
+      ],
+      "cta": "Open quick phrases"
+    },
+    "dictionary": {
+      "title": "Every sign it knows.",
+      "line": "Search 262 signs in English or Hindi, or browse by topic. Each one opens on its own page.",
+      "proof": [
+        "262 signs",
+        "15 topics",
+        "Opens offline after one visit"
+      ],
+      "cta": "Open the dictionary"
+    },
+    "learn": {
+      "title": "Learn it, one sign at a time.",
+      "line": "Lessons by topic, a practice mirror that shows you beside the sign, and short quizzes.",
+      "proof": [
+        "Lessons by topic",
+        "Practice mirror",
+        "Quizzes"
+      ]
+    },
+    "play": {
+      "title": "Games you play with your hands.",
+      "line": "Answer by signing. A daily challenge, a streak to keep, and a quick game when you have a minute.",
+      "proof": [
+        "Daily challenge",
+        "Streaks",
+        "Nothing is recorded"
+      ]
+    },
+    "community": {
+      "title": "Signers make it better.",
+      "line": "Fix a word it got wrong, or record a sign with your consent. Deaf signers review every one.",
+      "proof": [
+        "Nothing is shared unless you choose to"
+      ]
+    },
+    "how": {
+      "title": "From your hands to a word.",
+      "line": "75 points on your body and hands, 2.4 seconds of movement, one of 262 signs. A new answer five times a second.",
+      "proof": [
+        "The model, the data and its limits, explained"
+      ],
+      "cta": "See how it works"
+    },
+    "preview": {
+      "live": "Live",
+      "words": [
+        "Thank you",
+        "good night"
+      ],
+      "sentence": "Thank you good night.",
+      "phrases": [
+        [
+          "I am Deaf",
+          "मैं बधिर हूँ"
+        ],
+        [
+          "Please write it down",
+          "कृपया लिखकर बताइए"
+        ],
+        [
+          "Call an ambulance",
+          "एम्बुलेंस बुलाइए"
+        ]
+      ],
+      "search": "thank",
+      "results": [
+        [
+          "Thank you",
+          "Greetings"
+        ],
+        [
+          "Good morning",
+          "Greetings"
+        ],
+        [
+          "Happy",
+          "Feelings"
+        ]
+      ],
+      "steps": [
+        "75 points",
+        "30 × 258 numbers",
+        "Hello"
+      ]
+    }
   }
 }

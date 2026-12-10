@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, NavLink } from 'react-router'
 
@@ -6,20 +6,28 @@ import { ModelStatus } from './ModelStatus'
 import { SECTIONS } from './sections'
 
 // The bar at the top of every page: the name, the seven sections, the translator's status, settings and the emergency
-// card. It turns to glass once the page scrolls, so the text under it stays readable.
+// card. Its glass fades in with the scroll (clear at the very top, full by GLASS_AT pixels), so the text under it stays
+// readable and it never snaps; it also tightens a little once the page has scrolled.
+const GLASS_AT = 120
+const TIGHT_AT = 40
+
 export function TopBar({ onEmergency }: { onEmergency: () => void }) {
   const { t } = useTranslation()
-  const [scrolled, setScrolled] = useState(false)
+  const bar = useRef<HTMLElement>(null)
+  const [tight, setTight] = useState(false)
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 8)
+    const onScroll = () => {
+      bar.current?.style.setProperty('--glass', Math.min(1, window.scrollY / GLASS_AT).toFixed(3))
+      setTight(window.scrollY > TIGHT_AT)
+    }
     onScroll()
     window.addEventListener('scroll', onScroll, { passive: true })
     return () => window.removeEventListener('scroll', onScroll)
   }, [])
 
   return (
-    <header className={scrolled ? 'top is-scrolled' : 'top'}>
+    <header ref={bar} className={tight ? 'top is-scrolled' : 'top'}>
       <Link className="brand" to="/" aria-label={t('brandHome')}>
         <span className="brand-latin">Ishaara</span>
         <span className="brand-hi" lang="hi" aria-hidden="true">

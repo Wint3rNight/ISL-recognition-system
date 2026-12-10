@@ -3,6 +3,28 @@
   "plugins": ["react", "typescript", "oxc"],
   "rules": {
     "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
+    "react/only-export-components": ["warn", { "allowConstantExport": true }],
+    "no-restricted-imports": [
+      "error",
+      { "patterns": [{ "group": ["three", "three/*", "postprocessing"], "message": "Only src/world may use three.js; talk to it through createWorld()." }] }
+    ]
+  },
+  "overrides": [
+    {
+      "files": ["src/world/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["../app/*", "../modules/*", "../ui/*", "../core/*", "../scene/*", "../../*"],
+                "message": "src/world stands alone: it imports no app code. Pass what it needs in WorldOptions."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
 }

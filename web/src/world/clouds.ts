@@ -1,0 +1,390 @@
+// The clouds: a layer between CLOUD_BASE and CLOUD_TOP, ray marched every frame at half resolution and laid over the
+// scene. For each pixel a ray steps through the layer (stopping at the mountains, read from the scene's depth, so the
+// peaks stand out of it); at each step the noise texture says how dense the cloud is, a few steps toward the sun say
+// how much sunlight reaches that point, and the light scattered toward the camera adds up while the cloud in front
+// hides what's behind. Silver edges come from forward scattering, soft bright rims from the "powder" term.
+
+import { DataTexture, HalfFloatType, LinearFilter, Matrix4, RedFormat, ShaderMaterial, Vector2, Vector3, WebGLRenderTarget, type DepthTexture, type PerspectiveCamera, type Texture, type WebGLRenderer } from 'three'
+import { Pass } from 'postprocessing'
+
+import { CLOUD_BASE, CLOUD_TOP, LIGHT_COLOR, LIGHT_DIR, LIT_ABOVE, SKY_HORIZON_AWAY, SKY_HORIZON_SUN, SKY_ZENITH, SUN_DIR } from './look'
+
+const SCALE = 0.5 // of the screen's resolution
+const TRAIL_W = 64 // the pointer's trail, as a small picture of the screen
+const TRAIL_H = 36
+const TRAIL_RADIUS = 0.07 // of the screen's width
+const TRAIL_FADE = 0.95 // kept each frame, so the parted wisps drift closed again
+
+const vertexShader = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = position.xy * 0.5 + 0.5;
+    gl_Position = vec4(position.xy, 1.0, 1.0);
+  }
+`
+
+const marchShader = /* glsl */ `
+  precision highp sampler3D;
+  #include <packing>
+  uniform sampler3D tNoise;
+  uniform sampler2D tDepth;
+  uniform sampler2D tTrail;
+  uniform mat4 uInverseProjection;
+  uniform mat4 uCameraWorld;
+  uniform vec3 uCamera;
+  uniform float uNear;
+  uniform float uFar;
+  uniform float uTime;
+  uniform float uFrame;
+  uniform vec3 uSun;
+  uniform vec3 uLight;
+  uniform vec3 uLightColor;
+  uniform float uLitAbove;
+  uniform vec3 uZenith;
+  uniform vec3 uHorizonSun;
+  uniform vec3 uHorizonAway;
+  uniform float uBase;
+  uniform float uTop;
+  uniform float uMist;
+  varying vec2 vUv;
+
+  const float EXTINCTION = 10.0; // how quickly dense cloud blocks light, per kilometre
+  const float MAX_DISTANCE = 45.0;
+
+  float remap(float v, float a, float b, float c, float d) { return c + (v - a) / (b - a) * (d - c); }
+  float hg(float c, float g) { float g2 = g * g; return (1.0 - g2) / (12.566 * pow(1.0 + g2 - 2.0 * g * c, 1.5)); }
+  float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+
+  // How dense the cloud is at p, 0 to 1; without detail it's cheaper and softer (for the light steps). A large noise
+  // says where the cloud is thick or thin, a smaller one makes the billows, and the higher a point is in the layer,
+  // the denser the noise must be: so the tops round into domes instead of ending at a flat ceiling.
+  float density(vec3 p, bool detail) {
+    float h = (p.y - uBase) / (uTop - uBase);
+    if (h <= 0.0 || h >= 1.0) return 0.0;
+    vec3 q = p + vec3(0.06, 0.0, 0.015) * uTime;
+    float near = length(p - uCamera);
+    float shape = texture(tNoise, q * 0.035).r * 0.45 + texture(tNoise, q * 0.11).r * 0.55;
+    float d = (shape - mix(0.4, 0.86, h)) * 4.5 * smoothstep(0.0, 0.1, h);
+    if (d > 0.0 && detail) {
+      vec3 n = texture(tNoise, q * 0.26).gba;
+      d -= (n.x * 0.7 + n.y * 0.3) * 0.34 * (0.6 + h);
+    }
+    if (d <= 0.0) return 0.0;
+    // thin out right at the camera, so there's no wall of fog in front of it
+    d *= smoothstep(0.02, 0.15, near);
+    return clamp(d, 0.0, 1.0);
+  }
+
+  // The first screen's mist: thin, broken wisps close around the camera that you partly see through, thinning away as
+  // the camera rises (uMist goes to 0). It's lit evenly, without the steps toward the sun, so it costs little and its
+  // edges never glow.
+  float mistAt(vec3 p) {
+    if (uMist <= 0.0) return 0.0;
+    float near = length(p - uCamera);
+    if (near > 1.7) return 0.0;
+    vec3 q = p + vec3(0.06, 0.0, 0.015) * uTime;
+    float wisp = smoothstep(0.3, 0.95, texture(tNoise, q * 0.9 + vec3(0.0, uTime * 0.015, 0.0)).g);
+    return uMist * wisp * wisp * 0.24 * smoothstep(1.7, 0.1, near) * smoothstep(0.02, 0.15, near);
+  }
+
+  void main() {
+    vec4 v = uInverseProjection * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
+    vec3 viewDir = normalize(v.xyz / v.w);
+    vec3 dir = normalize((uCameraWorld * vec4(viewDir, 0.0)).xyz);
+    float depth = texture2D(tDepth, vUv).r;
+    float sceneT = depth >= 0.99999 ? 1e6 : -perspectiveDepthToViewZ(depth, uNear, uFar) / max(-viewDir.z, 1e-4);
+
+    // where the ray is inside the layer
+    float t0 = 0.0;
+    float t1 = 1e6;
+    if (abs(dir.y) > 1e-5) {
+      float a = (uBase - uCamera.y) / dir.y;
+      float b = (uTop - uCamera.y) / dir.y;
+      t0 = max(min(a, b), 0.0);
+      t1 = max(a, b);
+    } else if (uCamera.y < uBase || uCamera.y > uTop) {
+      t1 = -1.0;
+    }
+    t1 = min(t1, min(sceneT, MAX_DISTANCE));
+    if (t1 <= t0) { gl_FragColor = vec4(0.0); return; }
+
+    float cosLight = dot(dir, uLight);
+    float phase = 0.08 + mix(hg(cosLight, 0.55), hg(cosLight, -0.15), 0.4);
+    // Each step samples at a random point inside it (a different one each frame): fixed sample distances show as
+    // stripes where a ray skims a cloud top; random ones make fine noise that the blending over frames smooths away.
+    float jitter = hash(gl_FragCoord.xy + fract(uFrame * 0.618) * 97.0);
+    float t = t0;
+    float transmittance = 1.0;
+    vec3 light = vec3(0.0);
+    float seen = 0.0; // how much cloud the ray saw, and how far away it was on average (for the haze)
+    float seenAt = 0.0;
+    // where the pointer has passed, the near wisps part
+    float push = texture2D(tTrail, vUv).r;
+    for (int i = 0; i < 80; i++) {
+      if (t >= t1 || transmittance < 0.015) break;
+      // short steps near the camera, longer far away, so a ray reaches the horizon even from inside the layer
+      float dt = 0.035 + t * 0.05;
+      vec3 p = uCamera + dir * min(t + dt * jitter, t1);
+      float cloud = density(p, true);
+      float d = max(cloud, mistAt(p));
+      if (push > 0.0) d *= 1.0 - push * 0.92 * smoothstep(1.8, 0.25, t);
+      if (d <= 0.002) {
+        t += dt * 1.7; // empty air: stride on
+        continue;
+      }
+      // the main light reaching p (the sun, then the moon): a few steps toward it, each longer than the last (mist
+      // alone skips them); once the sun has set, none below the earth's shadow
+      float sun = 0.85;
+      if (cloud > 0.002) {
+        float shade = 0.0;
+        float lt = 0.0;
+        for (int j = 1; j <= 4; j++) {
+          float ls = 0.1 * float(j);
+          lt += ls;
+          shade += density(p + uLight * lt, false) * ls;
+        }
+        sun = exp(-shade * EXTINCTION * 0.8);
+      }
+      sun *= smoothstep(uLitAbove - 0.35, uLitAbove + 0.35, p.y);
+      {
+        float sigma = d * EXTINCTION;
+        float powder = 1.0 - exp(-sigma * 0.6);
+        float h = (p.y - uBase) / (uTop - uBase);
+        vec3 ambient = mix(uHorizonAway * 0.45, mix(uHorizonSun, uZenith, 0.5) * 0.9, h);
+        vec3 lit = uLightColor * sun * phase * 9.0 * mix(0.55, 1.0, powder) + ambient * (0.45 + 0.65 * h);
+        float pass_ = exp(-sigma * dt);
+        float share = transmittance * (1.0 - pass_);
+        light += lit * share;
+        seen += share;
+        seenAt += share * t;
+        transmittance *= pass_;
+      }
+      t += dt;
+    }
+    // far cloud fades into the haze of the horizon, by how far away the cloud the ray saw was
+    float far = 1.0 - exp(-(seen > 0.0 ? seenAt / seen : t0) * 0.035);
+    float sunSide = max(dot(normalize(dir.xz + 1e-5), normalize(uSun.xz)), 0.0);
+    vec3 haze = mix(uHorizonAway, uHorizonSun, sunSide * sunSide);
+    light = mix(light, haze * (1.0 - transmittance), far);
+    gl_FragColor = vec4(light, 1.0 - transmittance);
+  }
+`
+
+// Each new frame is blended into the last few, so the random step offsets average out and the clouds come out smooth,
+// moving camera or not. Each pixel's ray is followed out to about where its cloud is (the sea's surface below the
+// camera, or a couple of kilometres when inside the clouds) and that point is looked up where the previous frame saw
+// it; the old value is held within the range of the new one's neighbours, so nothing smears or ghosts.
+const blendShader = /* glsl */ `
+  uniform sampler2D tCurrent;
+  uniform sampler2D tHistory;
+  uniform float uKeep;
+  uniform vec2 uTexel;
+  uniform mat4 uInverseProjection;
+  uniform mat4 uCameraWorld;
+  uniform vec3 uCamera;
+  uniform mat4 uPreviousViewProjection;
+  uniform float uSurface;
+  varying vec2 vUv;
+  void main() {
+    vec4 current = texture2D(tCurrent, vUv);
+    vec4 v = uInverseProjection * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
+    vec3 dir = normalize((uCameraWorld * vec4(normalize(v.xyz / v.w), 0.0)).xyz);
+    float distance_ = uCamera.y > uSurface && dir.y < -0.01 ? clamp((uSurface - uCamera.y) / dir.y, 0.5, 45.0) : 2.5;
+    vec4 before = uPreviousViewProjection * vec4(uCamera + dir * distance_, 1.0);
+    vec2 then = before.xy / before.w * 0.5 + 0.5;
+    vec4 low = current;
+    vec4 high = current;
+    for (int y = -1; y <= 1; y++)
+      for (int x = -1; x <= 1; x++) {
+        vec4 n = texture2D(tCurrent, vUv + vec2(float(x), float(y)) * uTexel);
+        low = min(low, n);
+        high = max(high, n);
+      }
+    vec4 history = clamp(texture2D(tHistory, then), low, high);
+    bool inside = all(greaterThanEqual(then, vec2(0.0))) && all(lessThanEqual(then, vec2(1.0)));
+    gl_FragColor = mix(current, history, inside ? uKeep : 0.0);
+  }
+`
+
+const compositeShader = /* glsl */ `
+  uniform sampler2D tScene;
+  uniform sampler2D tClouds;
+  varying vec2 vUv;
+  void main() {
+    vec4 scene = texture2D(tScene, vUv);
+    vec4 clouds = texture2D(tClouds, vUv);
+    gl_FragColor = vec4(scene.rgb * (1.0 - clouds.a) + clouds.rgb, 1.0);
+  }
+`
+
+export class CloudPass extends Pass {
+  private readonly march: ShaderMaterial
+  private readonly composite: ShaderMaterial
+  private readonly blend: ShaderMaterial
+  private readonly target = new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false })
+  private history = [new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false }), new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false })]
+  private readonly lastViewProjection = new Matrix4()
+  private fresh = true
+  private readonly trailData = new Uint8Array(TRAIL_W * TRAIL_H)
+  private readonly trail = new DataTexture(this.trailData, TRAIL_W, TRAIL_H, RedFormat)
+  private lastPointer: { x: number; y: number } | null = null
+  private trailAlive = false
+  private readonly view: PerspectiveCamera
+  private frame = 0
+  // the world's clock, in seconds: the clouds drift with it
+  time = 0
+  // the first screen's mist around the camera, 1 to 0
+  mist = 0
+
+  constructor(view: PerspectiveCamera, noise: Texture) {
+    super('CloudPass')
+    this.view = view
+    this.needsDepthTexture = true
+    this.march = new ShaderMaterial({
+      vertexShader,
+      fragmentShader: marchShader,
+      depthTest: false,
+      depthWrite: false,
+      uniforms: {
+        tNoise: { value: noise },
+        tDepth: { value: null },
+        tTrail: { value: null },
+        uInverseProjection: { value: new Matrix4() },
+        uCameraWorld: { value: new Matrix4() },
+        uCamera: { value: new Vector3() },
+        uNear: { value: 0.1 },
+        uFar: { value: 100 },
+        uTime: { value: 0 },
+        uFrame: { value: 0 },
+        uSun: { value: SUN_DIR },
+        uLight: { value: LIGHT_DIR },
+        uLightColor: { value: LIGHT_COLOR },
+        uLitAbove: LIT_ABOVE,
+        uZenith: { value: SKY_ZENITH },
+        uHorizonSun: { value: SKY_HORIZON_SUN },
+        uHorizonAway: { value: SKY_HORIZON_AWAY },
+        uBase: { value: CLOUD_BASE },
+        uTop: { value: CLOUD_TOP },
+        uMist: { value: 0 },
+      },
+    })
+    this.composite = new ShaderMaterial({
+      vertexShader,
+      fragmentShader: compositeShader,
+      depthTest: false,
+      depthWrite: false,
+      uniforms: { tScene: { value: null }, tClouds: { value: null } },
+    })
+    this.blend = new ShaderMaterial({
+      vertexShader,
+      fragmentShader: blendShader,
+      depthTest: false,
+      depthWrite: false,
+      uniforms: {
+        tCurrent: { value: this.target.texture },
+        tHistory: { value: null },
+        uKeep: { value: 0 },
+        uTexel: { value: new Vector2(1, 1) },
+        uInverseProjection: { value: new Matrix4() },
+        uCameraWorld: { value: new Matrix4() },
+        uCamera: { value: new Vector3() },
+        uPreviousViewProjection: { value: new Matrix4() },
+        uSurface: { value: CLOUD_TOP - 0.6 },
+      },
+    })
+    this.trail.magFilter = this.trail.minFilter = LinearFilter
+    this.march.uniforms.tTrail.value = this.trail
+    this.fullscreenMaterial = this.march
+  }
+
+  // The pointer at (x, y), 0 to 1 from the top left: stamps a soft spot along the way from where it last was.
+  pointer(x: number, y: number) {
+    const from = this.lastPointer ?? { x, y }
+    const steps = Math.max(1, Math.ceil(Math.hypot(x - from.x, y - from.y) / (TRAIL_RADIUS * 0.4)))
+    for (let i = 1; i <= steps; i++) this.stamp(from.x + ((x - from.x) * i) / steps, from.y + ((y - from.y) * i) / steps)
+    this.lastPointer = { x, y }
+  }
+
+  pointerLeft() {
+    this.lastPointer = null
+  }
+
+  private stamp(x: number, y: number) {
+    const r = TRAIL_RADIUS * TRAIL_W
+    const cx = x * TRAIL_W
+    const cy = (1 - y) * TRAIL_H // the texture's rows run bottom to top
+    for (let j = Math.max(0, Math.floor(cy - r)); j <= Math.min(TRAIL_H - 1, Math.ceil(cy + r)); j++) {
+      for (let i = Math.max(0, Math.floor(cx - r)); i <= Math.min(TRAIL_W - 1, Math.ceil(cx + r)); i++) {
+        const k = 1 - Math.hypot(i + 0.5 - cx, j + 0.5 - cy) / r
+        if (k > 0) this.trailData[j * TRAIL_W + i] = Math.max(this.trailData[j * TRAIL_W + i], Math.round(255 * k * k * (3 - 2 * k)))
+      }
+    }
+    this.trailAlive = true
+  }
+
+  override setDepthTexture(depthTexture: Texture | DepthTexture) {
+    this.march.uniforms.tDepth.value = depthTexture
+  }
+
+  override setSize(width: number, height: number) {
+    const w = Math.max(1, Math.round(width * SCALE))
+    const h = Math.max(1, Math.round(height * SCALE))
+    for (const t of [this.target, ...this.history]) t.setSize(w, h)
+    this.blend.uniforms.uTexel.value.set(1 / w, 1 / h)
+    this.fresh = true
+  }
+
+  override render(renderer: WebGLRenderer, inputBuffer: WebGLRenderTarget | null, outputBuffer: WebGLRenderTarget | null) {
+    const u = this.march.uniforms
+    u.uInverseProjection.value.copy(this.view.projectionMatrixInverse)
+    u.uCameraWorld.value.copy(this.view.matrixWorld)
+    u.uCamera.value.setFromMatrixPosition(this.view.matrixWorld)
+    u.uNear.value = this.view.near
+    u.uFar.value = this.view.far
+    u.uTime.value = this.time
+    u.uFrame.value = this.frame++
+    u.uMist.value = this.mist
+    if (this.trailAlive) {
+      let any = false
+      for (let i = 0; i < this.trailData.length; i++) {
+        const v = Math.floor(this.trailData[i] * TRAIL_FADE)
+        this.trailData[i] = v
+        if (v) any = true
+      }
+      this.trailAlive = any
+      this.trail.needsUpdate = true
+    }
+    this.fullscreenMaterial = this.march
+    renderer.setRenderTarget(this.target)
+    renderer.render(this.scene, this.camera)
+    const b = this.blend.uniforms
+    b.uInverseProjection.value.copy(this.view.projectionMatrixInverse)
+    b.uCameraWorld.value.copy(this.view.matrixWorld)
+    b.uCamera.value.setFromMatrixPosition(this.view.matrixWorld)
+    b.uPreviousViewProjection.value.copy(this.lastViewProjection)
+    b.uKeep.value = this.fresh ? 0 : 0.88
+    this.fresh = false
+    this.lastViewProjection.multiplyMatrices(this.view.projectionMatrix, this.view.matrixWorldInverse)
+    const [previous, next] = this.history
+    this.blend.uniforms.tHistory.value = previous.texture
+    this.fullscreenMaterial = this.blend
+    renderer.setRenderTarget(next)
+    renderer.render(this.scene, this.camera)
+    this.history = [next, previous]
+    this.composite.uniforms.tClouds.value = next.texture
+    this.composite.uniforms.tScene.value = inputBuffer?.texture ?? null
+    this.fullscreenMaterial = this.composite
+    renderer.setRenderTarget(this.renderToScreen ? null : outputBuffer)
+    renderer.render(this.scene, this.camera)
+  }
+
+  override dispose() {
+    this.march.dispose()
+    this.composite.dispose()
+    this.blend.dispose()
+    this.trail.dispose()
+    this.target.dispose()
+    for (const t of this.history) t.dispose()
+    super.dispose()
+  }
+}

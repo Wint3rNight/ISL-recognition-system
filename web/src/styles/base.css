@@ -81,6 +81,25 @@
     z-index: 1;
   }
 
+  /* ---- the home page's sky: this gradient shows at once, the 3D world fades in over it ---- */
+  .home-sky {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: linear-gradient(to bottom, #c39a92 0%, #d9ab95 40%, #e2b39b 62%, #d8ad9a 100%);
+  }
+  .world-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    transition: opacity 900ms ease;
+  }
+  .world-canvas[data-ready] {
+    opacity: 1;
+  }
+
   /* ---- the skip link: hidden until it gets focus ---- */
   .skip {
     position: fixed;
@@ -105,13 +124,22 @@
     align-items: center;
     gap: 1.5rem;
     padding: 1.1rem var(--pad);
-    transition: background 0.4s, box-shadow 0.4s, padding 0.4s var(--ease);
+    transition: padding 0.4s var(--ease);
   }
-  .top.is-scrolled {
-    padding-block: 0.7rem;
+  /* the glass behind the bar: its opacity follows the scroll (--glass, 0 to 1, set by the bar) */
+  .top::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
     background: var(--panel);
     box-shadow: 0 1px 0 var(--panel-line);
     backdrop-filter: blur(20px) saturate(1.3);
+    opacity: var(--glass, 0);
+    pointer-events: none;
+  }
+  .top.is-scrolled {
+    padding-block: 0.7rem;
   }
   .brand {
     display: flex;
@@ -381,6 +409,429 @@
     height: min(74vh, 44rem);
     cursor: pointer;
   }
+  /* the rise: a tall section whose stage stays pinned while it scrolls; --p (0 to 1, set by the page) moves the text */
+  .hero-rise {
+    --p: 0;
+    position: relative;
+    height: 270vh;
+  }
+  .hero-rise > .hero-stage {
+    position: sticky;
+    top: 0;
+    height: 100svh;
+  }
+  .hero-rise .hero-copy,
+  .hero-rise .hero-reveal {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .hero-rise .hero-copy {
+    opacity: clamp(0, calc(1 - (var(--p) - 0.04) * 5), 1);
+    transform: translateY(calc(var(--p) * -16vh));
+  }
+  .hero-reveal {
+    align-self: end;
+    margin-bottom: 16vh;
+    max-width: 26ch;
+    opacity: clamp(0, calc((var(--p) - 0.7) * 4), 1);
+    transform: translateY(calc((1 - var(--p)) * 7vh));
+    pointer-events: none;
+  }
+  .hero-reveal-title {
+    font-size: clamp(1.7rem, 3.4vw, 2.8rem);
+    font-weight: 560;
+    line-height: 1.08;
+    letter-spacing: -0.01em;
+  }
+  .hero-cue {
+    font-size: 0.78rem;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    opacity: 0.75;
+  }
+  /* the word the hand is signing: the three words share one spot as wide as the longest, and the line breaks right
+     after it, so nothing reflows and the spare width falls at the end of the line. The new word rises in from below
+     as the old one rises out. */
+  .hero-words {
+    display: inline-grid;
+  }
+  .hero-words > span {
+    grid-area: 1 / 1;
+    white-space: nowrap;
+    transition:
+      opacity 420ms ease,
+      transform 620ms cubic-bezier(0.2, 0.7, 0.2, 1),
+      filter 420ms ease;
+  }
+  .hero-words > span[data-state='on'] {
+    transition-delay: 120ms;
+  }
+  .hero-words > span[data-state='above'] {
+    opacity: 0;
+    transform: translateY(-0.24em);
+    filter: blur(4px);
+    transition-duration: 260ms;
+  }
+  .hero-words > span[data-state='below'] {
+    opacity: 0;
+    transform: translateY(0.32em);
+    filter: blur(6px);
+  }
+  /* the second button: darker glass, so it reads over the bright horizon too */
+  .hero-copy .btn:not(.btn-primary) {
+    color: #fff;
+    background: rgb(14 12 36 / 0.42);
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.28);
+  }
+  .hero-copy .btn:not(.btn-primary):hover {
+    background: rgb(14 12 36 / 0.6);
+  }
+  .hero-credits {
+    padding-block: 2rem 3rem;
+    font-size: 0.75rem;
+    opacity: 0.8;
+  }
+  .hero-credits a {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  /* ---- the journey: a tall section whose stage stays pinned while it scrolls. Inside it the stops sit side by side,
+     one screen wide each, and the track holding them slides sideways by --s (the stop shown, set by the page). ---- */
+  .journey {
+    --s: 0;
+    position: relative;
+    height: calc(var(--stops) * 100vh);
+  }
+  .journey-stage {
+    position: sticky;
+    top: 0;
+    height: 100svh;
+    overflow: clip;
+    container-type: inline-size; /* so 100cqw is the stage's width, without the scrollbar */
+  }
+  .journey-track {
+    display: flex;
+    width: calc(var(--stops) * 100cqw);
+    height: 100%;
+    transform: translate3d(calc(var(--s) * -100cqw), 0, 0);
+    will-change: transform;
+  }
+  /* one stop. --d is how far it is from the one shown (0 while it's the one on screen) and --far the same without
+     the sign: they fade it as it leaves and slide its preview a little faster than its card, for depth. */
+  .stop {
+    --d: calc(var(--s) - var(--i));
+    --far: max(var(--d), calc(var(--d) * -1));
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: flex-start;
+    gap: 1.1rem;
+    width: 100cqw;
+    height: 100%;
+    padding: 5.5rem var(--pad) 4.5rem;
+  }
+  .stop-card {
+    width: min(100%, 31rem);
+    padding: 1.8rem 2rem 2rem;
+    opacity: clamp(0, calc(1 - var(--far) * 0.9), 1);
+  }
+  .stop-kicker {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin: 0 0 0.85rem;
+    font-size: 0.8rem;
+    font-weight: 620;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--panel-soft);
+  }
+  /* the section's own colour, so each stop has one */
+  .stop-kicker::before {
+    content: '';
+    width: 0.6rem;
+    height: 0.6rem;
+    border-radius: 50%;
+    background: var(--tint);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--tint) 32%, transparent);
+  }
+  .stop-title {
+    margin: 0;
+    font-size: clamp(1.9rem, 2.8vw, 2.6rem);
+    font-weight: 580;
+    font-stretch: 108%;
+    line-height: 1.04;
+    letter-spacing: -0.015em;
+  }
+  .stop-line {
+    margin: 0.8rem 0 0;
+    max-width: 40ch;
+    font-size: 1.05rem;
+    line-height: 1.5;
+    color: var(--panel-soft);
+  }
+  .stop-proof {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    margin: 1.1rem 0 1.4rem;
+    padding: 0;
+    list-style: none;
+  }
+  .stop-proof li {
+    padding: 0.3rem 0.75rem;
+    border-radius: 999px;
+    font-size: 0.86rem;
+    font-weight: 560;
+    background: var(--chip);
+    box-shadow: inset 0 0 0 1px var(--panel-line);
+  }
+  .stop-soon {
+    display: inline-flex;
+    margin: 0;
+    padding: 0.6rem 1.15rem;
+    border-radius: 999px;
+    font-weight: 580;
+    color: var(--panel-soft);
+    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--panel-soft) 45%, transparent);
+  }
+  .stop-kicker:lang(hi) {
+    letter-spacing: 0;
+  }
+  .stop-title:lang(hi) {
+    line-height: 1.2;
+  }
+
+  /* the small picture of the section, stepped in under the card. Each animation loops; with reduced motion (which
+     turns animations off) every part shows at once, so each one's resting style is the finished picture. */
+  .stop-preview {
+    width: min(100% - 2.5rem, 24rem);
+    margin-left: 2.5rem;
+    padding: 0.9rem;
+    border-radius: 22px;
+    color: var(--panel-ink);
+    background: color-mix(in srgb, var(--panel) 70%, transparent);
+    box-shadow:
+      inset 0 0 0 1px var(--panel-line),
+      0 30px 70px -45px var(--shadow);
+    backdrop-filter: blur(18px) saturate(1.3);
+    opacity: clamp(0, calc(1 - var(--far) * 1.3), 1);
+    transform: translate3d(calc(var(--d) * -9cqw), 0, 0);
+  }
+  /* Translate: words appear over a camera, then the sentence */
+  .pv-translate {
+    display: grid;
+    gap: 0.75rem;
+  }
+  .pv-camera,
+  .pv-chips {
+    grid-area: 1 / 1;
+  }
+  .pv-camera {
+    position: relative;
+    aspect-ratio: 2 / 1;
+    border-radius: 14px;
+    overflow: hidden;
+    background:
+      radial-gradient(55% 75% at 50% 105%, color-mix(in srgb, var(--tint) 60%, transparent), transparent 70%),
+      linear-gradient(160deg, #2b2d52, #14162e);
+  }
+  .pv-camera::after {
+    content: '';
+    position: absolute;
+    inset: -50% 0;
+    background: linear-gradient(transparent 46%, rgb(255 255 255 / 0.1) 50%, transparent 54%);
+    transform: translateY(-30%); /* at rest (no animations) the line waits above the frame */
+    animation: pv-scan 3.6s linear infinite;
+  }
+  .pv-live {
+    position: absolute;
+    top: 0.6rem;
+    left: 0.6rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.15rem 0.55rem;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 650;
+    letter-spacing: 0.08em;
+    color: #fff;
+    background: rgb(0 0 0 / 0.35);
+  }
+  .pv-live::before {
+    content: '';
+    width: 0.45rem;
+    height: 0.45rem;
+    border-radius: 50%;
+    background: #ff5a4e;
+    animation: pulse 0.9s ease-in-out infinite alternate;
+  }
+  .pv-chips {
+    position: relative; /* painted over the camera, which is positioned too */
+    align-self: end;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    padding: 0.7rem;
+  }
+  .pv-chips span {
+    padding: 0.28rem 0.7rem;
+    border-radius: 999px;
+    font-size: 0.9rem;
+    font-weight: 620;
+    color: #1d1530;
+    background: var(--tint);
+    animation: pv-word 7s var(--ease) calc(0.4s + var(--n) * 0.9s) infinite both;
+  }
+  .pv-sentence {
+    margin: 0 0.2rem;
+    font-size: 1.15rem;
+    font-weight: 560;
+    animation: pv-word 7s var(--ease) 2.4s infinite both;
+  }
+  /* Talk: phrase cards, tapped one after another */
+  .pv-talk {
+    display: grid;
+    gap: 0.45rem;
+  }
+  .pv-phrase {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 1rem;
+    padding: 0.6rem 0.85rem;
+    border-radius: 14px;
+    background: var(--chip);
+    animation: pv-tap 6s ease calc(var(--n) * 2s) infinite;
+  }
+  .pv-phrase span:first-child {
+    font-weight: 600;
+  }
+  .pv-phrase span:last-child {
+    color: var(--panel-soft);
+  }
+  /* Dictionary: a search, and the signs it finds */
+  .pv-dictionary {
+    display: grid;
+    gap: 0.35rem;
+  }
+  .pv-search {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    margin-bottom: 0.3rem;
+    padding: 0.55rem 0.85rem;
+    border-radius: 999px;
+    background: var(--chip-hover);
+    box-shadow: inset 0 0 0 1px var(--panel-line);
+  }
+  .pv-search::before {
+    content: '';
+    width: 0.7rem;
+    height: 0.7rem;
+    border: 2px solid var(--panel-soft);
+    border-radius: 50%;
+  }
+  .pv-typed::after {
+    content: '';
+    display: inline-block;
+    width: 2px;
+    height: 1.05em;
+    margin-left: 2px;
+    vertical-align: -0.15em;
+    background: var(--panel-ink);
+    animation: pv-caret 1s steps(1) infinite;
+  }
+  .pv-result {
+    display: flex;
+    justify-content: space-between;
+    padding: 0.45rem 0.85rem;
+    border-radius: 12px;
+    background: var(--chip);
+    animation: pv-word 6s var(--ease) calc(0.5s + var(--n) * 0.35s) infinite both;
+  }
+  .pv-result span:first-child {
+    font-weight: 600;
+  }
+  .pv-result span:last-child {
+    font-size: 0.85rem;
+    color: var(--panel-soft);
+  }
+  /* How it works: points, into numbers, into a word, lit in turn */
+  .pv-how {
+    width: auto;
+    max-width: min(100% - 2.5rem, 24rem);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 1.5rem;
+  }
+  .pv-how span {
+    position: relative;
+    padding: 0.4rem 0.75rem;
+    border-radius: 999px;
+    font-size: 0.9rem;
+    font-weight: 600;
+    background: var(--chip);
+    animation: pv-light 4.5s ease calc(var(--n) * 1.5s) infinite;
+  }
+  .pv-how span + span::before {
+    content: '→';
+    position: absolute;
+    left: -1.15rem;
+    color: var(--panel-soft);
+  }
+
+  /* which stop is shown: one dot per stop, the shown one long */
+  .journey-dots {
+    position: absolute;
+    left: var(--pad);
+    bottom: 1.5rem;
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    margin: 0;
+    padding: 0.55rem 0.75rem;
+    list-style: none;
+    border-radius: 999px;
+    background: rgb(14 12 36 / 0.32);
+    backdrop-filter: blur(10px);
+  }
+  .journey-dots li {
+    --near: clamp(0, calc(1 - max(var(--s) - var(--i), var(--i) - var(--s))), 1);
+    width: calc(0.42rem + var(--near) * 1.1rem);
+    height: 0.42rem;
+    border-radius: 999px;
+    background: #fff;
+    opacity: calc(0.45 + var(--near) * 0.55);
+  }
+
+  /* reduced motion: no pinned track, the stops stack down the page, each a screen tall */
+  .journey[data-stacked='true'] {
+    height: auto;
+  }
+  .journey[data-stacked='true'] .journey-stage {
+    position: static;
+    height: auto;
+    overflow: visible;
+  }
+  .journey[data-stacked='true'] .journey-track {
+    flex-direction: column;
+    width: auto;
+    transform: none;
+  }
+  .journey[data-stacked='true'] .stop {
+    --d: 0;
+    width: auto;
+    height: auto;
+    min-height: 100svh;
+  }
+  .journey[data-stacked='true'] .journey-dots {
+    display: none;
+  }
   .soon-wrap {
     display: grid;
     grid-template-columns: minmax(0, 40rem) minmax(0, 1fr);
@@ -398,7 +849,7 @@
     padding: 6.5rem var(--pad) 4rem;
   }
   .page-enter {
-    animation: condense-in 0.9s var(--ease) both;
+    animation: condense-in 0.9s var(--ease) backwards; /* not "both": a transform or filter left on would trap fixed children (the home sky) */
   }
 
   /* ---- the emergency card and other full-screen messages ---- */
@@ -1107,6 +1558,32 @@
     .hero-copy {
       grid-row: 2;
     }
+    .hero-rise .hero-copy,
+    .hero-rise .hero-reveal {
+      grid-row: 2;
+    }
+    .hero-rise {
+      height: 230vh;
+    }
+    /* phones: the card sits low, under the peaks and above the tab bar, and the preview goes so the peaks still
+       show (the card says the same); the dots move up under the top bar */
+    .stop {
+      justify-content: flex-end;
+      padding: 5rem 1rem 6.4rem;
+    }
+    .stop-card {
+      padding: 1.4rem 1.3rem 1.5rem;
+      border-radius: 22px;
+    }
+    .stop-preview {
+      display: none;
+    }
+    .journey-dots {
+      top: 5rem;
+      bottom: auto;
+      left: 1rem;
+    }
+
     .soon-wrap {
       grid-template-columns: 1fr;
     }
@@ -1132,6 +1609,64 @@
 @keyframes shimmer {
   to {
     background-position: -150% 0;
+  }
+}
+/* the journey's previews (a lit part gets dark text, so it reads on its colour in the dark theme too) */
+@keyframes pv-word {
+  0% {
+    opacity: 0;
+    transform: translateY(0.5rem) scale(0.96);
+  }
+  8%,
+  76% {
+    opacity: 1;
+    transform: none;
+  }
+  84%,
+  100% {
+    opacity: 0;
+    transform: translateY(-0.3rem);
+  }
+}
+@keyframes pv-tap {
+  4% {
+    transform: scale(0.97);
+  }
+  8%,
+  28% {
+    transform: none;
+    color: #1d1530;
+    background: color-mix(in srgb, var(--tint) 55%, white);
+  }
+  36% {
+    color: var(--panel-ink);
+    background: var(--chip);
+  }
+}
+@keyframes pv-light {
+  6%,
+  30% {
+    color: #1d1530;
+    background: var(--tint);
+    transform: scale(1.04);
+  }
+  38% {
+    color: var(--panel-ink);
+    background: var(--chip);
+    transform: none;
+  }
+}
+@keyframes pv-scan {
+  from {
+    transform: translateY(-30%);
+  }
+  to {
+    transform: translateY(30%);
+  }
+}
+@keyframes pv-caret {
+  50% {
+    opacity: 0;
   }
 }
 @keyframes toast-in {

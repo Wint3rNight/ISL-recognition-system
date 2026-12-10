@@ -21,11 +21,15 @@ export interface SceneController {
   pointer(x: number, y: number, on: boolean): void
   burst(): void
   setReducedMotion(reduced: boolean): void
+  // false: stop drawing and hide the canvases (a page with its own background); true: draw again
+  setVisible(visible: boolean): void
   dispose(): void
 }
 
 export interface SceneOptions {
   reducedMotion: boolean
+  // false to start hidden (the first page has its own background); see setVisible
+  visible?: boolean
 }
 
 type Xform = { x: number; y: number; s: number; aspect: number }
@@ -46,6 +50,8 @@ export function createScene(skyCanvas: HTMLCanvasElement, particleCanvas: HTMLCa
   let frame = 0
   let raf = 0
   let running = false
+  let visible = opts.visible ?? true
+  if (!visible) skyCanvas.hidden = particleCanvas.hidden = true
 
   // the light: where it is now and where it's going
   let sceneNow: Scene = SCENES.hero
@@ -199,7 +205,7 @@ export function createScene(skyCanvas: HTMLCanvasElement, particleCanvas: HTMLCa
     raf = running ? requestAnimationFrame(loop) : 0
   }
   function start() {
-    if (running || reduced || document.hidden) return
+    if (running || reduced || document.hidden || !visible) return
     running = true
     last = performance.now()
     raf = requestAnimationFrame(loop)
@@ -211,7 +217,7 @@ export function createScene(skyCanvas: HTMLCanvasElement, particleCanvas: HTMLCa
   }
   let pendingOne = 0
   function drawOnce() {
-    if (running || pendingOne) return
+    if (running || pendingOne || !visible) return
     pendingOne = requestAnimationFrame((now) => {
       pendingOne = 0
       draw(now)
@@ -278,6 +284,20 @@ export function createScene(skyCanvas: HTMLCanvasElement, particleCanvas: HTMLCa
     },
     burst() {
       if (!reduced) burstLevel = 1
+    },
+    setVisible(value) {
+      if (value === visible) return
+      visible = value
+      if (sky) skyCanvas.hidden = !visible
+      if (parts) particleCanvas.hidden = !visible
+      if (visible) {
+        start()
+        drawOnce()
+      } else {
+        stop()
+        cancelAnimationFrame(pendingOne)
+        pendingOne = 0
+      }
     },
     setReducedMotion(value) {
       if (value === reduced) return

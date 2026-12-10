@@ -4,7 +4,7 @@ import { useLocation } from 'react-router'
 import type { SceneController, SceneName } from '../scene'
 import { SceneContext } from './sceneContext'
 import { sectionOf } from './sections'
-import { useSettings } from './settingsStore'
+import { useReducedMotion } from './useReducedMotion'
 
 const SKY_OF: Record<string, SceneName> = {
   home: 'hero',
@@ -18,35 +18,23 @@ const SKY_OF: Record<string, SceneName> = {
   settings: 'settings',
 }
 
-function prefersReducedMotion(): boolean {
-  return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
-}
-
 // The sky and the particles behind every page. The scene's code is its own chunk, loaded after the page is up; until
 // then (and on devices without WebGL) the CSS sky shows instead.
 export function SceneLayer({ children }: { children: ReactNode }) {
   const skyRef = useRef<HTMLCanvasElement>(null)
   const particlesRef = useRef<HTMLCanvasElement>(null)
   const [scene, setScene] = useState<SceneController | null>(null)
-  const motion = useSettings((s) => s.motion)
-  const [systemReduced, setSystemReduced] = useState(prefersReducedMotion)
-  const reduced = motion === 'reduced' || (motion === 'system' && systemReduced)
+  const reduced = useReducedMotion()
   const reducedAtStart = useRef(reduced) // the scene is created once, with the setting as it is then
   const { pathname } = useLocation()
-
-  useEffect(() => {
-    const query = matchMedia('(prefers-reduced-motion: reduce)')
-    const update = () => setSystemReduced(query.matches)
-    query.addEventListener('change', update)
-    return () => query.removeEventListener('change', update)
-  }, [])
+  const visibleAtStart = useRef(sectionOf(pathname) !== 'home') // the home page draws its own world behind the hero
 
   useEffect(() => {
     let controller: SceneController | null = null
     let cancelled = false
     void import('../scene').then(({ createScene }) => {
       if (cancelled || !skyRef.current || !particlesRef.current) return
-      controller = createScene(skyRef.current, particlesRef.current, { reducedMotion: reducedAtStart.current })
+      controller = createScene(skyRef.current, particlesRef.current, { reducedMotion: reducedAtStart.current, visible: visibleAtStart.current })
       if (!controller) {
         // no WebGL: the CSS sky underneath is the background
         skyRef.current.hidden = true
@@ -65,7 +53,9 @@ export function SceneLayer({ children }: { children: ReactNode }) {
   useEffect(() => scene?.setReducedMotion(reduced), [scene, reduced])
 
   useEffect(() => {
-    scene?.setSky(SKY_OF[sectionOf(pathname)] ?? 'hero')
+    const section = sectionOf(pathname)
+    scene?.setVisible(section !== 'home')
+    scene?.setSky(SKY_OF[section] ?? 'hero')
   }, [scene, pathname])
 
   // The cursor: wind for the particles, a wipe through the mist, and a small pull on nearby buttons.
