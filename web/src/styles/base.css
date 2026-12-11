@@ -123,8 +123,13 @@
     top: 1rem;
   }
 
-  /* ---- top bar ---- */
+  /* ---- top bar: clear and flush with the top of the page at first; as the page scrolls (--glass, 0 to 1 over the
+     first 120 px, set by the bar) its glass fades in and comes away from the edges into a floating, rounded box,
+     like the phone's tab bar, moving with the scroll so it never snaps. The bar's contents stay put; only the glass
+     behind them moves (--float-x, --float-y: how far in it ends up). ---- */
   .top {
+    --float-x: 0.75rem;
+    --float-y: 0.6rem;
     position: fixed;
     z-index: 20;
     inset: 0 0 auto 0;
@@ -132,22 +137,20 @@
     align-items: center;
     gap: 1.5rem;
     padding: 1.1rem var(--pad);
-    transition: padding 0.4s var(--ease);
   }
-  /* the glass behind the bar: its opacity follows the scroll (--glass, 0 to 1, set by the bar) */
   .top::before {
     content: '';
     position: absolute;
-    inset: 0;
+    inset: calc(var(--glass, 0) * var(--float-y)) calc(var(--glass, 0) * var(--float-x));
     z-index: -1;
+    border-radius: calc(var(--glass, 0) * 1.4rem);
     background: var(--panel);
-    box-shadow: 0 1px 0 var(--panel-line);
+    box-shadow:
+      inset 0 0 0 1px var(--panel-line),
+      0 16px 40px -22px var(--shadow);
     backdrop-filter: blur(20px) saturate(1.3);
     opacity: var(--glass, 0);
     pointer-events: none;
-  }
-  .top.is-scrolled {
-    padding-block: 0.7rem;
   }
   .brand {
     display: flex;
@@ -1812,7 +1815,9 @@
 
   @media (max-width: 860px) {
     .top {
-      padding: 0.8rem 1rem;
+      --float-x: 0.6rem; /* lined up with the tab bar at the bottom */
+      --float-y: 0.45rem;
+      padding: 0.95rem 1.15rem;
       gap: 0.6rem;
     }
     .alert-btn {
