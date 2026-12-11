@@ -2,7 +2,7 @@
 // as the journey goes on, and at the end a climb out to the whole Earth at night. It stands alone: it imports no app code, and the page talks to it only through createWorld()
 // and the controller it returns.
 
-import { MathUtils, PerspectiveCamera, Vector3 } from 'three'
+import { MathUtils, PerspectiveCamera, type Texture, Vector3 } from 'three'
 
 import { createBirds } from './birds'
 import { CloudPass } from './clouds'
@@ -87,17 +87,14 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions)
 
   // the Earth's night map is fetched once the journey is past half way (or the finale has begun), so it's there by
   // the end without slowing the start; small screens get the smaller one
+  // Sending it to the graphics card takes a few tens of milliseconds (a big picture and its smaller copies), so it waits
+  // for a moment the page stands still, when a missed frame doesn't show, or for the finale to start (the frame loop).
+  let mapWaiting: Texture | null = null
   const needMap = () => {
     if (journey < 0.45 && finale <= 0) return
     globe.load(Math.min(innerWidth, innerHeight) < 700, (texture) => {
-      // onto the graphics card while the page is idle, not in the middle of a scroll
-      const upload = () => {
-        if (disposed) return
-        stage.renderer.initTexture(texture)
-        stage.invalidate()
-      }
-      if (window.requestIdleCallback) window.requestIdleCallback(upload, { timeout: 2000 })
-      else window.setTimeout(upload, 200)
+      mapWaiting = texture
+      stage.invalidate()
     })
   }
   needMap()
@@ -245,8 +242,26 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions)
   const flash = { x: 0, z: 0, radius: 1.3, at: -1e9 }
 
   let disposed = false
+  // Automatic quality: on a slow or busy graphics chip some frames miss the screen's refresh and the motion stutters.
+  // When more than one frame in eight has done so for a second, the clouds (most of the work) go down a level of
+  // resolution; once hardly any have for four seconds, up a level. Between the two it holds, so it doesn't see-saw.
+  const LEVELS = [0.5, 0.42, 0.35] // the clouds' share of the screen's resolution
+  let level = 0
+  let missed = 0 // the share of recent frames that came late, smoothed
+  let slowFor = 0
+  let quickFor = 0
   stage.onFrame((dt, time) => {
     clouds.time = time
+    if (dt > 0 && dt < 0.1) {
+      missed += ((dt > 0.021 ? 1 : 0) - missed) * 0.05
+      slowFor = missed > 0.125 ? slowFor + dt : 0
+      quickFor = missed < 0.02 ? quickFor + dt : 0
+      const next = slowFor > 1 ? Math.min(LEVELS.length - 1, level + 1) : quickFor > 4 ? Math.max(0, level - 1) : level
+      if (next !== level) {
+        level = next
+        slowFor = quickFor = 0
+      }
+    }
     const playing = finale < 0.03 // the hidden things pause during the finale
     if (NIGHT.value < NIGHT_FROM || reduced || !playing) nextFaint = time + 8 + Math.random() * 8
     else if (time > nextFaint) {
@@ -267,6 +282,10 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions)
     Object.assign(mouseBefore, { x: mouse.x, y: mouse.y })
     const scrolled = Math.abs(progress - seen.progress) > 1e-4 || Math.abs(journey - seen.journey) > 1e-4
     still = scrolled ? 0 : still + dt
+    if (mapWaiting && (reduced || still > 0.6 || finale > 0.02)) {
+      stage.renderer.initTexture(mapWaiting)
+      mapWaiting = null
+    }
     Object.assign(seen, { progress, journey })
     if (birds.flying) {
       if (scrolled) leftBehind = true
@@ -289,6 +308,9 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions)
     // the rise's mist thins as the camera climbs; a cloud-wall cut brings its own mist and whiteout
     clouds.mist = Math.max(1 - Math.min(1, progress / 0.45) ** 2, rig.mist)
     clouds.white = rig.white
+    // the clouds' resolution: the automatic level, but the lowest inside a cloud-wall cut, where the view is mist and
+    // white (nothing to see the difference in) and the march has the most to do
+    clouds.setResolution(rig.white > 0 || rig.mist > 0 ? LEVELS[LEVELS.length - 1] : LEVELS[level])
     birds.follow(sway.x, sway.y)
     camera.updateMatrixWorld()
     birds.update(dt, camera, mouse.over ? mouse : null)

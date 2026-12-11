@@ -4,6 +4,12 @@
 // how much sunlight reaches that point, and the light scattered toward the camera adds up while the cloud in front
 // hides what's behind. Silver edges come from forward scattering, soft bright rims from the "powder" term.
 //
+// Keeping them smooth, still or moving: each pixel's steps start at an offset from a blue noise texture (a fine, even
+// grain with no pattern), each frame is smoothed over its neighbours (leaving out ones at another depth, so nothing
+// smears over a mountain's edge), then blended into the last few frames, and stretched back to full size by depth
+// too. When frames run long, the world draws them at a lower resolution (setResolution): with each frame clean on its own, that
+// change doesn't show as a burst of grain.
+//
 // The pointer plays with them two ways. Inside the clouds (the first screen) it parts the wisps around the camera,
 // through a small picture of where it has been. Above them it leaves a wake on the sea of clouds: its line of sight
 // each move sweeps a narrow beam from the camera across where the pointer went, which softly lights the cloud it meets
@@ -14,12 +20,13 @@
 // click on a cloud lights it from inside, like lightning deep in it: a soft flash and a weaker second flicker, with a
 // faint one far off now and then on its own.
 
-import { Color, DataTexture, DataUtils, HalfFloatType, LinearFilter, Matrix4, RedFormat, ShaderMaterial, Vector2, Vector3, Vector4, WebGLRenderTarget, type DepthTexture, type PerspectiveCamera, type Texture, type WebGLRenderer } from 'three'
+import { Color, DataTexture, DataUtils, HalfFloatType, LinearFilter, Matrix4, NearestFilter, RedFormat, RepeatWrapping, ShaderMaterial, Vector2, Vector3, Vector4, WebGLRenderTarget, type DepthTexture, type PerspectiveCamera, type Texture, type WebGLRenderer } from 'three'
 import { Pass } from 'postprocessing'
 
+import { BLUE_NOISE, BLUE_NOISE_SIZE } from './blueNoise'
 import { CLOUD_BASE, CLOUD_TOP, LIGHT_COLOR, LIGHT_DIR, LIT_ABOVE, NIGHT, SKY_HORIZON_AWAY, SKY_HORIZON_SUN, SKY_ZENITH, SPACE, SUN_DIR } from './look'
 
-const SCALE = 0.5 // of the screen's resolution
+const SCALE = 0.5 // of the screen's resolution, at full quality
 const TRAIL_W = 64 // the pointer's trail, as a small picture of the screen
 const TRAIL_H = 36
 const TRAIL_RADIUS = 0.07 // of the screen's width
@@ -52,6 +59,8 @@ const marchShader = /* glsl */ `
   uniform sampler3D tNoise;
   uniform sampler2D tDepth;
   uniform sampler2D tTrail;
+  uniform sampler2D tBlue; // blue noise, for the step offsets
+  uniform float uJitterShift; // added to it, a little more each frame (0 to 1)
   uniform mat4 uInverseProjection;
   uniform mat4 uCameraWorld;
   uniform vec3 uCamera;
@@ -242,11 +251,12 @@ const marchShader = /* glsl */ `
 
     float cosLight = dot(dir, uLight);
     float phase = 0.08 + mix(hg(cosLight, 0.55), hg(cosLight, -0.15), 0.4);
-    // Each step samples at an offset point inside it (a different one each frame): fixed sample distances show as
-    // stripes where a ray skims a cloud top. The offsets come from interleaved gradient noise rather than random
-    // numbers: neighbouring pixels get offsets spread evenly between 0 and 1 instead of clumping, so the noise left
-    // over is much finer and the blending over frames smooths it away faster, and it shifts every frame.
-    float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * mod(uFrame, 64.0), vec2(0.06711056, 0.00583715))));
+    // Each step samples at an offset point inside it, a different one each frame: fixed sample distances show as
+    // stripes where a ray skims a cloud top. The offsets come from blue noise: neighbouring pixels get offsets spread
+    // evenly between 0 and 1, never clumped (white noise) or lined up (a hatch), so the grain left is fine and even,
+    // and the smoothing over neighbours takes it away. Each frame shifts it by the golden ratio, so over a few frames
+    // every pixel tries offsets spread evenly through its steps.
+    float jitter = fract(texture2D(tBlue, gl_FragCoord.xy / ${BLUE_NOISE_SIZE}.0).r + uJitterShift);
     float t = t0;
     float transmittance = 1.0;
     vec3 light = vec3(0.0);
@@ -255,6 +265,9 @@ const marchShader = /* glsl */ `
     float seenAt = 0.0;
     // where the pointer has passed, the near wisps part
     float push = texture2D(tTrail, vUv).r;
+    float stride = 0.0; // the last step through empty air (km); 0 after a step in cloud
+    int fine = 0; // steps left at the fine length after going back to find a cloud's edge
+    bool found = false; // the edge of the first cloud the ray meets has been found (the one that shows)
     for (int i = 0; i < 80; i++) {
       if (t >= t1 || transmittance < 0.015) break;
       // short steps near the camera, longer far away, so a ray reaches the horizon even from inside the layer
@@ -265,17 +278,35 @@ const marchShader = /* glsl */ `
       float d = max(cloud, max(mistAt(p), white.x));
       if (push > 0.0) d *= 1.0 - push * 0.92 * smoothstep(1.8, 0.25, t);
       if (d <= 0.002) {
-        t += dt * 1.7; // empty air: stride on
+        // empty air: stride on (at the fine length, just after going back)
+        stride = fine > 0 ? dt : dt * 1.7;
+        if (fine > 0) fine--;
+        t += stride;
         continue;
       }
-      // the main light reaching p (the sun, then the moon): a few steps toward it, each longer than the last (mist
-      // alone skips them); once the sun has set, none below the earth's shadow
+      // Out of a long stride through empty air into the first cloud: the stride may have gone most of a step past
+      // the cloud's edge, which shows as thin sheets where the tops should be. Go back over it and come in at the fine
+      // length (once a ray: the first cloud it meets is the one that shows, and doing it at every gap costs too much).
+      if (stride > dt * 1.2 && !found) {
+        t = max(t0, t - stride);
+        stride = 0.0;
+        fine = 2;
+        found = true;
+        continue;
+      }
+      stride = 0.0;
+      // the main light reaching p (the sun, then the moon): a few steps toward it, each longer than the last, over a
+      // kilometre (mist alone skips them); once the sun has set, none below the earth's shadow. Far off, where the
+      // cloud is mostly haze, fewer and longer steps cover the same kilometre: it's most of the march's work
       float sun = 0.85;
       if (cloud > 0.002) {
+        int steps = t < 10.0 ? 4 : t < 20.0 ? 2 : 1;
+        float total = float(steps * (steps + 1)) * 0.5;
         float shade = 0.0;
         float lt = 0.0;
         for (int j = 1; j <= 4; j++) {
-          float ls = 0.1 * float(j);
+          if (j > steps) break;
+          float ls = float(j) / total;
           lt += ls;
           shade += density(p + uLight * lt, false) * ls;
         }
@@ -335,8 +366,50 @@ const marchShader = /* glsl */ `
   }
 `
 
-// Each new frame is blended into the last few, so the random step offsets average out and the clouds come out smooth,
-// moving camera or not. Each pixel's ray is followed out to about where its cloud is (the sea's surface below the
+// How far away the scene is at uv (km), read from its depth; far away for the sky. For the smoothing and the stretch
+// to full size: pixels at much the same distance belong together, ones at another don't (a mountain's edge).
+const distanceGlsl = /* glsl */ `
+  float distanceAt(vec2 uv) {
+    float d = texture2D(tDepth, uv).r;
+    return d >= 0.99999 ? 1e4 : -perspectiveDepthToViewZ(d, uNear, uFar);
+  }
+  // how much a pixel at \`there\` counts for one at \`here\`: fully at the same distance, not at all a tenth further off
+  float sameDepth(float here, float there) {
+    float k = (there - here) / (0.05 * min(here, there) + 0.05);
+    return exp(-k * k);
+  }
+`
+
+// Each frame's clouds, smoothed before they're blended into the last few: an average of the 13 pixels within two of
+// each one (a diamond), nearer ones counting more, leaving out neighbours at another depth. This takes the step offsets' grain away
+// in every frame, so the clouds look the same moving as standing still (when moving, the blending over frames has
+// little to work with), and it gives them their soft look.
+const denoiseShader = /* glsl */ `
+  #include <packing>
+  uniform sampler2D tCurrent;
+  uniform sampler2D tDepth;
+  uniform vec2 uTexel;
+  uniform float uNear;
+  uniform float uFar;
+  varying vec2 vUv;
+  ${distanceGlsl}
+  void main() {
+    float here = distanceAt(vUv);
+    vec4 sum = vec4(0.0);
+    float weights = 0.0;
+    for (int y = -2; y <= 2; y++)
+      for (int x = -2; x <= 2; x++) {
+        if (abs(x) + abs(y) > 2) continue;
+        vec2 uv = vUv + vec2(float(x), float(y)) * uTexel;
+        float w = exp(-float(x * x + y * y) / 4.5) * sameDepth(here, distanceAt(uv));
+        sum += texture2D(tCurrent, uv) * w;
+        weights += w;
+      }
+    gl_FragColor = sum / weights;
+  }
+`
+
+// Each new (smoothed) frame is blended into the last few, so what's left of the step offsets' grain averages out. Each pixel's ray is followed out to about where its cloud is (the sea's surface below the
 // camera, or a couple of kilometres when inside the clouds) and that point is looked up where the previous frame saw
 // it; the old value is held within the range of the new one's neighbours, so nothing smears or ghosts.
 const blendShader = /* glsl */ `
@@ -371,23 +444,49 @@ const blendShader = /* glsl */ `
   }
 `
 
+// The clouds over the scene. They were drawn at half size; a plain stretch back to full size would let them bleed over a
+// mountain's edge (and show its half-size steps), so each pixel takes the four nearest half-size ones by how close
+// they are, and by how close their depth is to its own.
 const compositeShader = /* glsl */ `
+  #include <packing>
   uniform sampler2D tScene;
   uniform sampler2D tClouds;
+  uniform sampler2D tDepth;
+  uniform vec2 uLowSize; // the half-size picture's size in pixels
+  uniform float uNear;
+  uniform float uFar;
   uniform float uSpace; // the finale's climb into space: the cloud sea fades out
   varying vec2 vUv;
+  ${distanceGlsl}
   void main() {
     vec4 scene = texture2D(tScene, vUv);
-    vec4 clouds = texture2D(tClouds, vUv) * (1.0 - uSpace);
+    vec2 p = vUv * uLowSize - 0.5;
+    vec2 corner = floor(p);
+    vec2 f = p - corner;
+    float here = distanceAt(vUv);
+    vec4 sum = vec4(0.0);
+    float weights = 0.0;
+    for (int j = 0; j < 2; j++)
+      for (int i = 0; i < 2; i++) {
+        vec2 uv = (corner + vec2(float(i), float(j)) + 0.5) / uLowSize;
+        float near = (i == 0 ? 1.0 - f.x : f.x) * (j == 0 ? 1.0 - f.y : f.y);
+        float w = near * (sameDepth(here, distanceAt(uv)) + 0.001);
+        sum += texture2D(tClouds, uv) * w;
+        weights += w;
+      }
+    vec4 clouds = sum / weights * (1.0 - uSpace);
     gl_FragColor = vec4(scene.rgb * (1.0 - clouds.a) + clouds.rgb, 1.0);
   }
 `
 
 export class CloudPass extends Pass {
   private readonly march: ShaderMaterial
+  private readonly denoise: ShaderMaterial
   private readonly composite: ShaderMaterial
   private readonly blend: ShaderMaterial
   private readonly target = new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false })
+  private readonly smoothed = new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false })
+  private readonly blue: DataTexture
   private history = [new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false }), new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false })]
   private readonly lastViewProjection = new Matrix4()
   private fresh = true
@@ -415,11 +514,17 @@ export class CloudPass extends Pass {
   mist = 0
   // a cloud-wall cut's whiteout, 0 to 1
   white = 0
+  private resolution = SCALE
+  private full = { width: 1, height: 1 }
 
   constructor(view: PerspectiveCamera, noise: Texture) {
     super('CloudPass')
     this.view = view
     this.needsDepthTexture = true
+    this.blue = new DataTexture(Uint8Array.from(atob(BLUE_NOISE), (c) => c.charCodeAt(0)), BLUE_NOISE_SIZE, BLUE_NOISE_SIZE, RedFormat)
+    this.blue.magFilter = this.blue.minFilter = NearestFilter
+    this.blue.wrapS = this.blue.wrapT = RepeatWrapping
+    this.blue.needsUpdate = true
     this.march = new ShaderMaterial({
       vertexShader,
       fragmentShader: marchShader,
@@ -429,6 +534,8 @@ export class CloudPass extends Pass {
         tNoise: { value: noise },
         tDepth: { value: null },
         tTrail: { value: null },
+        tBlue: { value: this.blue },
+        uJitterShift: { value: 0 },
         uInverseProjection: { value: new Matrix4() },
         uCameraWorld: { value: new Matrix4() },
         uCamera: { value: new Vector3() },
@@ -456,12 +563,19 @@ export class CloudPass extends Pass {
         uGlow: { value: new Color() },
       },
     })
+    this.denoise = new ShaderMaterial({
+      vertexShader,
+      fragmentShader: denoiseShader,
+      depthTest: false,
+      depthWrite: false,
+      uniforms: { tCurrent: { value: this.target.texture }, tDepth: { value: null }, uTexel: { value: new Vector2(1, 1) }, uNear: { value: 0.1 }, uFar: { value: 100 } },
+    })
     this.composite = new ShaderMaterial({
       vertexShader,
       fragmentShader: compositeShader,
       depthTest: false,
       depthWrite: false,
-      uniforms: { tScene: { value: null }, tClouds: { value: null }, uSpace: SPACE },
+      uniforms: { tScene: { value: null }, tClouds: { value: null }, tDepth: { value: null }, uLowSize: { value: new Vector2(1, 1) }, uNear: { value: 0.1 }, uFar: { value: 100 }, uSpace: SPACE },
     })
     this.blend = new ShaderMaterial({
       vertexShader,
@@ -469,7 +583,7 @@ export class CloudPass extends Pass {
       depthTest: false,
       depthWrite: false,
       uniforms: {
-        tCurrent: { value: this.target.texture },
+        tCurrent: { value: this.smoothed.texture },
         tHistory: { value: null },
         uKeep: { value: 0 },
         uTexel: { value: new Vector2(1, 1) },
@@ -612,14 +726,25 @@ export class CloudPass extends Pass {
   }
 
   override setDepthTexture(depthTexture: Texture | DepthTexture) {
-    this.march.uniforms.tDepth.value = depthTexture
+    for (const material of [this.march, this.denoise, this.composite]) material.uniforms.tDepth.value = depthTexture
+  }
+
+  // What share of the screen's resolution the clouds are drawn at: SCALE at full quality, less when frames run long
+  // (index.ts decides).
+  setResolution(share: number) {
+    if (share === this.resolution) return
+    this.resolution = share
+    this.setSize(this.full.width, this.full.height)
   }
 
   override setSize(width: number, height: number) {
-    const w = Math.max(1, Math.round(width * SCALE))
-    const h = Math.max(1, Math.round(height * SCALE))
-    for (const t of [this.target, ...this.history]) t.setSize(w, h)
+    this.full = { width, height }
+    const w = Math.max(1, Math.round(width * this.resolution))
+    const h = Math.max(1, Math.round(height * this.resolution))
+    for (const t of [this.target, this.smoothed, ...this.history]) t.setSize(w, h)
     this.blend.uniforms.uTexel.value.set(1 / w, 1 / h)
+    this.denoise.uniforms.uTexel.value.set(1 / w, 1 / h)
+    this.composite.uniforms.uLowSize.value.set(w, h)
     this.fresh = true
   }
 
@@ -631,7 +756,12 @@ export class CloudPass extends Pass {
     u.uNear.value = this.view.near
     u.uFar.value = this.view.far
     u.uTime.value = this.time
+    u.uJitterShift.value = (this.frame * 0.6180339887) % 1 // the golden ratio: each frame's shift lands in the biggest gap left
     u.uFrame.value = this.frame++
+    for (const material of [this.denoise, this.composite]) {
+      material.uniforms.uNear.value = this.view.near
+      material.uniforms.uFar.value = this.view.far
+    }
     u.uMist.value = this.mist
     u.uWhite.value = this.white
     u.uGlow.value.lerpColors(GLOW_DAY, GLOW_NIGHT, NIGHT.value)
@@ -651,6 +781,9 @@ export class CloudPass extends Pass {
     }
     this.fullscreenMaterial = this.march
     renderer.setRenderTarget(this.target)
+    renderer.render(this.scene, this.camera)
+    this.fullscreenMaterial = this.denoise
+    renderer.setRenderTarget(this.smoothed)
     renderer.render(this.scene, this.camera)
     const b = this.blend.uniforms
     b.uInverseProjection.value.copy(this.view.projectionMatrixInverse)
@@ -675,6 +808,9 @@ export class CloudPass extends Pass {
 
   override dispose() {
     this.march.dispose()
+    this.denoise.dispose()
+    this.smoothed.dispose()
+    this.blue.dispose()
     this.composite.dispose()
     this.blend.dispose()
     this.trail.dispose()
