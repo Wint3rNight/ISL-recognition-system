@@ -11,9 +11,14 @@
 //   (cut)
 //   Play, Community, How it works: Everest from the west at blue hour and into the night, the moon rising over the
 //   range, climbing at the end
+//
+// Then the finale (0 to 1, finale.ts): no cut this time but one unbroken climb away from Everest until the whole Earth
+// is in view.
 
-import { Vector3, type PerspectiveCamera } from 'three'
+import { Matrix4, Quaternion, Vector3, type PerspectiveCamera } from 'three'
 
+import { cameraHeight, FINAL_DISTANCE, horizonDip, INDIA, INDIA_NORTH, INDIA_WEST, LAND } from './finale'
+import { EARTH_CENTRE, EARTH_RADIUS, POLE } from './geo'
 import { CLOUD_TOP } from './look'
 
 // south of the mountains (the terrain ends at 34.5 km), facing the highest massif
@@ -56,7 +61,7 @@ const smoothstep = (edge0: number, edge1: number, x: number) => ease(clamp01((x 
 export interface Rig {
   // places the camera along the rise and then the journey; `sway` is a small offset (the drift and the pointer's
   // lean), in kilometres
-  set(progress: number, journey: number, sway?: { x: number; y: number }): void
+  set(progress: number, journey: number, sway?: { x: number; y: number }, finale?: number): void
   // the field of view for the screen's shape: wide screens see more of the range, tall ones more sky and cloud
   fit(aspect: number): void
   // in a cloud-wall cut: how white the view is, 0 to 1 (1 while the camera jumps), and how much mist streams past
@@ -76,6 +81,96 @@ export function createRig(camera: PerspectiveCamera): Rig {
   const b = new Vector3()
   const la = new Vector3()
   const lb = new Vector3()
+  // The finale (finale.ts). The camera climbs with the horizon held where it was in the last stop's view, tilting down
+  // only as far as the horizon sinks below level as it climbs, so the mountains fall away and the Earth's edge curves
+  // under it without the view swinging about. High up it turns slowly from facing east to facing north, so that when
+  // it ends looking straight down, north is up. At the very end it turns a few degrees more, to put the Earth beside
+  // the page's text (right of it on wide screens, above it on tall ones).
+  const start = new Vector3()
+  const startLook = new Vector3()
+  const ground = new Vector3()
+  const up = new Vector3()
+  const north = new Vector3()
+  const east = new Vector3()
+  const forward = new Vector3()
+  const viewUp = new Vector3()
+  const right = new Vector3()
+  const aim = new Vector3()
+  const toward = new Vector3()
+  const basis = new Matrix4()
+  const ending = new Quaternion()
+  const SKY_UP = new Vector3(0, 1, 0)
+  const TURN = [0.24, 0.58] // the turn to the north (about 40 to 4,000 km up)
+  const SETTLE = [0.6, LAND] // the last few degrees, to put the Earth beside the text
+  const END_EDGE = Math.asin(EARTH_RADIUS / FINAL_DISTANCE) // at the end the Earth's edge is this far from its middle
+
+  // the direction at heading `heading` (from north toward east) and `pitch` above level, in the frame set up by
+  // frame() (radians)
+  const along = (heading: number, pitch: number, out: Vector3) =>
+    out
+      .copy(north)
+      .multiplyScalar(Math.cos(heading))
+      .addScaledVector(east, Math.sin(heading))
+      .multiplyScalar(Math.cos(pitch))
+      .addScaledVector(up, Math.sin(pitch))
+  // up, north and east at the camera; "up" starts as the flat world's up (as on the journey) and turns into the
+  // real one (away from the Earth's centre) over the first part of the climb
+  function frame(f: number) {
+    up.copy(at).sub(EARTH_CENTRE).normalize()
+    up.lerpVectors(SKY_UP, up, smoothstep(0, 0.25, f)).normalize()
+    north.copy(POLE).addScaledVector(up, -POLE.dot(up)).normalize()
+    east.crossVectors(north, up)
+  }
+
+  function climb(f: number, sway: { x: number; y: number }) {
+    view(STOPS.length - 1, 1, start, startLook)
+    const from = start.clone().sub(EARTH_CENTRE)
+    const startHeight = from.length() - EARTH_RADIUS
+    from.normalize()
+
+    // the last stop's heading and pitch, and how far above the middle of the view the horizon was there
+    at.copy(start)
+    frame(0)
+    toward.copy(startLook).sub(start).normalize()
+    const heading0 = Math.atan2(toward.dot(east), toward.dot(north))
+    const pitch0 = Math.asin(toward.dot(up))
+    const edge0 = -horizonDip(startHeight) - pitch0
+
+    // where the camera is: climbing, and drifting over to above the middle of India
+    ground.copy(from).lerp(INDIA, smoothstep(0.3, 0.8, f)).normalize()
+    const height = cameraHeight(f, startHeight)
+    at.copy(ground).multiplyScalar(EARTH_RADIUS + height).add(EARTH_CENTRE)
+    frame(f)
+
+    // which way it faces: the heading turns to north; the pitch keeps the horizon at the same place in the view (it
+    // moves up toward the top as the camera nears the end, where it looks straight down on the Earth)
+    const headingAt = (t: number) => heading0 * (1 - smoothstep(TURN[0], TURN[1], t))
+    const heading = headingAt(f)
+    const edge = edge0 + (END_EDGE - edge0) * smoothstep(0.35, LAND, f)
+    const pitch = -horizonDip(height) - edge
+    along(heading, pitch, forward)
+    along(heading, pitch + Math.PI / 2, viewUp)
+    right.crossVectors(forward, viewUp)
+    basis.makeBasis(right, viewUp, forward.negate())
+    camera.quaternion.setFromRotationMatrix(basis)
+    // the last few degrees: facing a point beside the Earth's middle, north up
+    const settle = smoothstep(SETTLE[0], SETTLE[1], f)
+    if (settle > 0) {
+      aim.copy(EARTH_CENTRE)
+      if (tall) aim.addScaledVector(INDIA_NORTH, -EARTH_RADIUS * 0.75)
+      else aim.addScaledVector(INDIA_WEST, EARTH_RADIUS * 0.62)
+      forward.copy(aim).sub(at).normalize()
+      right.crossVectors(forward, POLE).normalize()
+      viewUp.crossVectors(right, forward)
+      basis.makeBasis(right, viewUp, forward.negate())
+      ending.setFromRotationMatrix(basis)
+      camera.quaternion.slerp(ending, settle)
+    }
+    // the pointer's lean, from the journey, fades out as the climb starts
+    const lean = 1 - smoothstep(0, 0.06, f)
+    camera.position.set(at.x + sway.x * lean, at.y + sway.y * lean, at.z)
+  }
+
   function view(k: number, turn: number, pos: Vector3, toward: Vector3) {
     const stop = STOPS[k]
     pos.copy(stop.at)
@@ -99,10 +194,14 @@ export function createRig(camera: PerspectiveCamera): Rig {
     get mist() {
       return mist
     },
-    set(progress, journey, sway = { x: 0, y: 0 }) {
-      const j = clamp01(journey)
+    set(progress, journey, sway = { x: 0, y: 0 }, finale = 0) {
       white = 0
       mist = 0
+      if (finale > 0) {
+        climb(finale, sway)
+        return
+      }
+      const j = clamp01(journey)
       if (j <= 0) {
         const t = ease(clamp01(progress))
         at.lerpVectors(FROM.at, TO.at, t)

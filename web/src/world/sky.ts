@@ -6,7 +6,7 @@
 
 import { BufferAttribute, BufferGeometry, Mesh, ShaderMaterial, Vector2, Vector3, type PerspectiveCamera } from 'three'
 
-import { BELT, BELT_PINK, EARTH_SHADOW, ECLIPSE, MOON_DIR, NIGHT, SKY_HORIZON_AWAY, SKY_HORIZON_SUN, SKY_ZENITH, SUN_COLOR, SUN_DIR } from './look'
+import { BELT, BELT_PINK, EARTH_SHADOW, ECLIPSE, MOON_DIR, NIGHT, SKY_HORIZON_AWAY, SKY_HORIZON_SUN, SKY_ZENITH, SPACE, SUN_COLOR, SUN_DIR } from './look'
 
 const METEORS = 3 // shooting stars that can be in the sky at once
 const METEOR_LIFE = 0.85 // s, for the head to cross its path
@@ -33,6 +33,7 @@ const fragmentShader = /* glsl */ `
   uniform float uBeltStrength;
   uniform vec3 uMoon;
   uniform float uNight;
+  uniform float uSpace;
   uniform float uEclipse;
   // shooting stars: where each one's path starts and ends, how far along it the head is (x, 0 to 1) and how bright it
   // is (y, 0 when there's none)
@@ -100,6 +101,8 @@ const fragmentShader = /* glsl */ `
     away *= away;
     col = mix(col, uBelt, away * smoothstep(0.02, 0.1, dir.y) * smoothstep(0.32, 0.12, dir.y) * 0.55 * uBeltStrength);
     col = mix(col, uShadow * (1.0 - 0.6 * uNight), away * smoothstep(0.13, -0.05, dir.y) * 0.45 * uBeltStrength);
+    // climbing out into space in the finale: the sky goes black (the stars stay, and no air dims them low down)
+    col *= 1.0 - uSpace;
     // the sun: a small bright disc (gone below the horizon once it sets), a tight glow and a wide warm haze around it
     float disc = pow(toSun, 2400.0) * 12.0 * smoothstep(-0.004, 0.002, dir.y);
     col += uSunColor * (disc + pow(toSun, 90.0) * 0.25 + pow(toSun, 5.0) * 0.22);
@@ -110,7 +113,7 @@ const fragmentShader = /* glsl */ `
       // how much of the moon it hides (look.ts works out the same). The moon's glow goes, and the stars around it come out.
       float eased = smoothstep(0.0, 1.0, uEclipse);
       float cover = smoothstep(0.3, 0.95, eased);
-      col += vec3(0.85, 0.9, 1.0) * stars(dir) * uNight * smoothstep(0.005, 0.07, dir.y) * (1.0 - pow(toMoon, 40.0) * (1.0 - cover));
+      col += vec3(0.85, 0.9, 1.0) * stars(dir) * uNight * mix(smoothstep(0.005, 0.07, dir.y), 1.3, uSpace) * (1.0 - pow(toMoon, 40.0) * (1.0 - cover));
       vec3 glow = mix(vec3(0.55, 0.65, 0.9), vec3(0.5, 0.24, 0.16), cover) * (1.0 - 0.8 * cover);
       col += glow * (pow(toMoon, 2500.0) * 0.3 + pow(toMoon, 120.0) * 0.06) * uNight;
       // the disc (bigger than the real moon, so it reads) with a few darker seas, on axes across it
@@ -178,6 +181,7 @@ export function createSky(): Sky {
       uBeltStrength: BELT,
       uMoon: { value: MOON_DIR },
       uNight: NIGHT,
+      uSpace: SPACE,
       uEclipse: ECLIPSE,
       uMeteorFrom: { value: Array.from({ length: METEORS }, () => new Vector3(0, 1, 0)) },
       uMeteorTo: { value: Array.from({ length: METEORS }, () => new Vector3(0, 1, 0)) },

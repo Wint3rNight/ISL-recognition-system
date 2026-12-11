@@ -17,7 +17,7 @@
 import { Color, DataTexture, DataUtils, HalfFloatType, LinearFilter, Matrix4, RedFormat, ShaderMaterial, Vector2, Vector3, Vector4, WebGLRenderTarget, type DepthTexture, type PerspectiveCamera, type Texture, type WebGLRenderer } from 'three'
 import { Pass } from 'postprocessing'
 
-import { CLOUD_BASE, CLOUD_TOP, LIGHT_COLOR, LIGHT_DIR, LIT_ABOVE, NIGHT, SKY_HORIZON_AWAY, SKY_HORIZON_SUN, SKY_ZENITH, SUN_DIR } from './look'
+import { CLOUD_BASE, CLOUD_TOP, LIGHT_COLOR, LIGHT_DIR, LIT_ABOVE, NIGHT, SKY_HORIZON_AWAY, SKY_HORIZON_SUN, SKY_ZENITH, SPACE, SUN_DIR } from './look'
 
 const SCALE = 0.5 // of the screen's resolution
 const TRAIL_W = 64 // the pointer's trail, as a small picture of the screen
@@ -373,10 +373,11 @@ const blendShader = /* glsl */ `
 const compositeShader = /* glsl */ `
   uniform sampler2D tScene;
   uniform sampler2D tClouds;
+  uniform float uSpace; // the finale's climb into space: the cloud sea fades out
   varying vec2 vUv;
   void main() {
     vec4 scene = texture2D(tScene, vUv);
-    vec4 clouds = texture2D(tClouds, vUv);
+    vec4 clouds = texture2D(tClouds, vUv) * (1.0 - uSpace);
     gl_FragColor = vec4(scene.rgb * (1.0 - clouds.a) + clouds.rgb, 1.0);
   }
 `
@@ -459,7 +460,7 @@ export class CloudPass extends Pass {
       fragmentShader: compositeShader,
       depthTest: false,
       depthWrite: false,
-      uniforms: { tScene: { value: null }, tClouds: { value: null } },
+      uniforms: { tScene: { value: null }, tClouds: { value: null }, uSpace: SPACE },
     })
     this.blend = new ShaderMaterial({
       vertexShader,

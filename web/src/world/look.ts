@@ -70,6 +70,12 @@ export const SKY_HORIZON_AWAY = new Color()
 export const LIT_ABOVE = { value: -10 }
 export const BELT = { value: 0 }
 export const NIGHT = { value: 0 }
+// how far out into space the camera has climbed in the finale, 0 (in the sky) to 1 (the sky black, the clouds and
+// mountains gone)
+export const SPACE = { value: 0 }
+// how far the finale's climb has taken the camera from the mountains, 0 (the last stop) to 1 (about 30 km up, where
+// they've melted into the haze), so they never show as a patch of land with an edge
+export const CLIMB = { value: 0 }
 // how far into a lunar eclipse the moon is, 0 (none) to 1 (fully in the Earth's shadow); set before setEvening()
 export const ECLIPSE = { value: 0 }
 

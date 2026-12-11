@@ -1,23 +1,28 @@
 // The 3D world behind the home page: an evening above a sea of clouds with real mountains far away, the sun setting
-// as the journey goes on. It stands alone: it imports no app code, and the page talks to it only through createWorld()
+// as the journey goes on, and at the end a climb out to the whole Earth at night. It stands alone: it imports no app code, and the page talks to it only through createWorld()
 // and the controller it returns.
 
-import { Vector3 } from 'three'
+import { MathUtils, PerspectiveCamera, Vector3 } from 'three'
 
 import { createBirds } from './birds'
 import { CloudPass } from './clouds'
+import { altitude, EARTH_CENTRE, EARTH_RADIUS } from './geo'
+import { createGlobe } from './globe'
 import { makeCloudNoise } from './noise'
 import { createPost } from './post'
 import { createRig, OFFSET } from './rig'
 import { createSky } from './sky'
 import { createStage } from './stage'
-import { aimMoon, CLOUD_BASE, CLOUD_TOP, ECLIPSE, MOON_DIR, NIGHT, setEvening } from './look'
+import { aimMoon, CLIMB, CLOUD_BASE, CLOUD_TOP, ECLIPSE, MOON_DIR, NIGHT, setEvening, SPACE } from './look'
 import { loadTerrain, type Terrain } from './terrain'
 
 export interface WorldOptions {
   reducedMotion: boolean
   // the first full frame is on screen
   onReady?: () => void
+  // where the whole Earth sits on screen at the end of the finale (its middle and radius, CSS pixels from the top left),
+  // for the page to lay things round it; again whenever the screen changes size
+  onEarth?: (disc: { x: number; y: number; radius: number }) => void
 }
 
 export interface WorldController {
@@ -25,6 +30,8 @@ export interface WorldController {
   setProgress(progress: number): void
   // how far the sideways journey has gone, 0 (the first stop) to 1 (the last)
   setJourney(journey: number): void
+  // how far the finale has gone, 0 (the last stop) to 1 (the whole Earth in view, points of light coming up)
+  setFinale(finale: number): void
   setReducedMotion(reduced: boolean): void
   // false while the hero is off screen: nothing is drawn
   setActive(active: boolean): void
@@ -47,7 +54,13 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions)
   const noise = makeCloudNoise(stage.renderer)
   const clouds = new CloudPass(stage.camera, noise.texture)
   const birds = createBirds()
-  const post = createPost(stage.renderer, stage.scene, stage.camera, [clouds], birds.scene)
+  const globe = createGlobe()
+  const FRONT_GLOBE = 0
+  const FRONT_BIRDS = 1
+  const post = createPost(stage.renderer, stage.scene, stage.camera, [clouds], [
+    { scene: globe.scene, camera: globe.camera },
+    { scene: birds.scene, camera: stage.camera },
+  ])
   stage.setDraw(() => post.render(0))
 
   const sky = createSky()
@@ -62,18 +75,50 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions)
     console.warn('The mountains did not load; the sky shows without them.', error)
   }
 
-  // development only: ?p=0.8 holds that point of the rise, ?q=0.5 that point of the journey, for checking them by eye
+  // development only: ?p=0.8 holds that point of the rise, ?q=0.5 that point of the journey, ?f=0.5 that point of the
+  // finale, for checking them by eye
   const search = import.meta.env.DEV ? new URLSearchParams(location.search) : null
-  const preview = search?.get('p') ?? (search?.get('q') ? '1' : null)
+  const heldFinale = search?.get('f') ?? null
+  const preview = search?.get('p') ?? (search?.get('q') || heldFinale ? '1' : null)
   let progress = preview === null ? 0 : Number(preview)
-  let journey = Number(search?.get('q') ?? 0)
+  let journey = heldFinale ? 1 : Number(search?.get('q') ?? 0)
+  let finale = Number(heldFinale ?? 0)
   let reduced = opts.reducedMotion
 
+  // the Earth's night map is fetched once the journey is past half way (or the finale has begun), so it's there by
+  // the end without slowing the start; small screens get the smaller one
+  const needMap = () => {
+    if (journey < 0.45 && finale <= 0) return
+    globe.load(Math.min(innerWidth, innerHeight) < 700, (texture) => {
+      // onto the graphics card while the page is idle, not in the middle of a scroll
+      const upload = () => {
+        if (disposed) return
+        stage.renderer.initTexture(texture)
+        stage.invalidate()
+      }
+      if (window.requestIdleCallback) window.requestIdleCallback(upload, { timeout: 2000 })
+      else window.setTimeout(upload, 200)
+    })
+  }
+  needMap()
+
+  // the end of the finale, worked out on a camera of its own, for onEarth
+  const endCamera = new PerspectiveCamera()
+  const endRig = createRig(endCamera)
+  const end = new Vector3()
   function place(width: number, height: number) {
     post.setSize(width, height)
     rig.fit(width / height)
     aimMoon(width < height ? -OFFSET : 0) // tall screens look straight at the range, not to its side
-    rig.set(progress, journey)
+    rig.set(progress, journey, undefined, finale)
+    endCamera.aspect = width / height
+    endRig.fit(width / height)
+    endRig.set(1, 1, undefined, 1)
+    endCamera.updateMatrixWorld()
+    end.copy(EARTH_CENTRE).project(endCamera)
+    const seen = Math.asin(EARTH_RADIUS / endCamera.position.distanceTo(EARTH_CENTRE)) // the Earth's radius as an angle
+    const radius = (Math.tan(seen) / Math.tan(MathUtils.degToRad(endCamera.fov / 2))) * (height / 2)
+    opts.onEarth?.({ x: ((end.x + 1) / 2) * width, y: ((1 - end.y) / 2) * height, radius })
   }
   stage.onResize(place)
   place(stage.size.width, stage.size.height)
@@ -202,13 +247,14 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions)
   let disposed = false
   stage.onFrame((dt, time) => {
     clouds.time = time
-    if (NIGHT.value < NIGHT_FROM || reduced) nextFaint = time + 8 + Math.random() * 8
+    const playing = finale < 0.03 // the hidden things pause during the finale
+    if (NIGHT.value < NIGHT_FROM || reduced || !playing) nextFaint = time + 8 + Math.random() * 8
     else if (time > nextFaint) {
       nextFaint = time + 11 + Math.random() * 12
       const far = inCloud(0.1 + Math.random() * 0.8, 0.6 + Math.random() * 0.25)
       if (far && far.distanceTo(camera.position) > 14) clouds.bolt(far, far.distanceTo(camera.position), true)
     }
-    if (NIGHT.value < NIGHT_FROM || reduced) nextMeteor = time + 4 + Math.random() * 4
+    if (NIGHT.value < NIGHT_FROM || reduced || !playing) nextMeteor = time + 4 + Math.random() * 4
     else if (time > nextMeteor) {
       nextMeteor = time + 25 + Math.random() * 20
       const from = skyward(0.15 + Math.random() * 0.7, 0.06 + Math.random() * 0.24)
@@ -239,14 +285,23 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions)
     lean.y += (pointer.y - lean.y) * k
     const sway = reduced ? { x: 0, y: 0 } : { x: Math.sin((time * Math.PI * 2) / 23) * 0.02 + lean.x * 0.05, y: Math.sin((time * Math.PI * 2) / 31) * 0.012 - lean.y * 0.03 }
     setEvening(journey)
-    rig.set(progress, journey, sway)
+    rig.set(progress, journey, sway, finale)
     // the rise's mist thins as the camera climbs; a cloud-wall cut brings its own mist and whiteout
     clouds.mist = Math.max(1 - Math.min(1, progress / 0.45) ** 2, rig.mist)
     clouds.white = rig.white
     birds.follow(sway.x, sway.y)
     camera.updateMatrixWorld()
     birds.update(dt, camera, mouse.over ? mouse : null)
-    post.showFront(birds.flying)
+    post.showFront(FRONT_BIRDS, birds.flying)
+    // The finale: climbing past 10 km, the mountains melt into the haze; past about 20 km the sky goes black and the
+    // clouds fade out too (once gone, neither is drawn at all), while the Earth fades in (globe.ts).
+    const height = altitude(camera.position)
+    SPACE.value = finale > 0 ? MathUtils.smoothstep(height, 15, 55) : 0
+    CLIMB.value = finale > 0 ? MathUtils.smoothstep(height, 10, 30) : 0
+    clouds.enabled = SPACE.value < 0.999
+    if (terrain) terrain.mesh.visible = SPACE.value < 0.999
+    globe.update(finale, time, camera, height, reduced)
+    post.showFront(FRONT_GLOBE, finale > 0)
   })
   stage.setAnimating(!reduced)
   void stage.drawn().then(() => {
@@ -263,6 +318,14 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions)
     setJourney(value) {
       if (preview !== null) return
       journey = value
+      needMap()
+      stage.invalidate()
+    },
+    setFinale(value) {
+      if (preview !== null) return
+      // with reduced motion there's no climb: the last stop, or the whole Earth
+      finale = reduced ? (value >= 0.5 ? 1 : 0) : value
+      needMap()
       stage.invalidate()
     },
     setReducedMotion(value) {
@@ -280,7 +343,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions)
       return (await playable(x, y)) !== null
     },
     poke(x, y) {
-      if (reduced) return
+      if (reduced || finale >= 0.03) return
       if (birds.startle(camera, x, y)) return
       if (NIGHT.value >= NIGHT_FROM && onMoon(x, y)) {
         eclipseHold = clouds.time + 7
@@ -308,11 +371,14 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions)
     dispose() {
       disposed = true
       ECLIPSE.value = 0
+      SPACE.value = 0
+      CLIMB.value = 0
       removeEventListener('pointermove', onPointer)
       document.documentElement.removeEventListener('pointerleave', onLeave)
       post.dispose()
       noise.dispose()
       birds.dispose()
+      globe.dispose()
       terrain?.dispose()
       sky.dispose()
       stage.dispose()

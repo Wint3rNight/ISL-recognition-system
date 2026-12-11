@@ -3,10 +3,10 @@
 // mesh is added to the lighting; the low evening sun lights the ridges from the side while the sky lights the shadows;
 // and distance adds haze in the sky's own colours, thicker low down, so the far peaks fade into the air.
 
-import { Mesh, PlaneGeometry, ShaderMaterial, Vector4 } from 'three'
+import { Mesh, PlaneGeometry, ShaderMaterial, Vector2, Vector4 } from 'three'
 
 import heightsUrl from './assets/himalaya.bin?url'
-import { LIGHT_COLOR, LIGHT_DIR, LIT_ABOVE, SKY_HORIZON_AWAY, SKY_HORIZON_SUN, SKY_ZENITH, SUN_DIR } from './look'
+import { CLIMB, LIGHT_COLOR, LIGHT_DIR, LIT_ABOVE, SKY_HORIZON_AWAY, SKY_HORIZON_SUN, SKY_ZENITH, SPACE, SUN_DIR } from './look'
 
 const WIDTH_KM = 103 // east to west
 const DEPTH_KM = 69 // north to south
@@ -32,6 +32,9 @@ const fragmentShader = /* glsl */ `
   uniform vec3 uLight;
   uniform vec3 uLightColor;
   uniform float uLitAbove;
+  uniform float uSpace; // the finale's climb into space: the mountains fade out
+  uniform float uClimb; // the finale's climb away from the mountains: they melt into the haze, edges first
+  uniform vec2 uHalf; // half the ground's width and depth (km)
   uniform vec3 uZenith;
   uniform vec3 uHorizonSun;
   uniform vec3 uHorizonAway;
@@ -84,7 +87,12 @@ const fragmentShader = /* glsl */ `
     float dist = length(vWorld - cameraPosition);
     float thickness = 0.03 * exp(-(vWorld.y - 4.0) * 0.4);
     col = mix(col, horizon * 0.95, 1.0 - exp(-dist * thickness));
-    gl_FragColor = vec4(col, 1.0);
+    // Climbing away in the finale, the ground would show as a patch of land with an edge (it's only so big): its
+    // outer parts melt into the haze first, then the whole of it.
+    vec2 inside = uHalf - abs(vWorld.xz); // km in from the nearest edge
+    float edge = 1.0 - smoothstep(0.0, 20.0, min(inside.x, inside.y));
+    col = mix(col, horizon * 0.85, max(edge * smoothstep(0.0, 0.25, uClimb), smoothstep(0.2, 1.0, uClimb)));
+    gl_FragColor = vec4(col * (1.0 - uSpace), 1.0);
     #include <colorspace_fragment>
   }
 `
@@ -128,6 +136,9 @@ export async function loadTerrain(): Promise<Terrain> {
       uLight: { value: LIGHT_DIR },
       uLightColor: { value: LIGHT_COLOR },
       uLitAbove: LIT_ABOVE,
+      uSpace: SPACE,
+      uClimb: CLIMB,
+      uHalf: { value: new Vector2(WIDTH_KM / 2, DEPTH_KM / 2) },
       uZenith: { value: SKY_ZENITH },
       uHorizonSun: { value: SKY_HORIZON_SUN },
       uHorizonAway: { value: SKY_HORIZON_AWAY },
