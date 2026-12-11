@@ -18,3 +18,9 @@ export function useReducedMotion(): boolean {
   }, [])
   return motion === 'reduced' || (motion === 'system' && system)
 }
+
+// The same, read once outside a component (for things started once, that later changes are passed on to anyway).
+export function reducedMotionNow(): boolean {
+  const motion = useSettings.getState().motion
+  return motion === 'reduced' || (motion === 'system' && systemPrefersReduced())
+}

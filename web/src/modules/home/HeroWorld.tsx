@@ -1,13 +1,15 @@
 import Lenis from 'lenis'
 import 'lenis/dist/lenis.css'
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
 
+import { finishBoot } from '../../app/boot'
 import { useReducedMotion } from '../../app/useReducedMotion'
 import type { WorldController } from '../../world'
+import { type Disc, type HomeWorld, homeWorld, park } from './homeWorld'
 import { DARK_FROM } from './stops'
 
-// The home page's background: a CSS sky that shows at once, and the 3D world over it (clouds and mountains). The
-// world's code loads once the browser is idle and fades in on its first frame. The page's scroll drives it:
+// The home page's background: a CSS sky that shows at once, and the 3D world over it (clouds and mountains), built
+// once for the whole visit (homeWorld.ts) and faded in on its first frame. The page's scroll drives it:
 //   the tall `rise` section: how far it has scrolled (0 to 1) moves the camera up through the clouds, and goes to the
 //   page's styles as --p, which moves the text;
 //   the `journey` section after it: the stops and the camera move on to the next together, steadily with the scroll;
@@ -38,9 +40,8 @@ export function HeroWorld({
   finale: RefObject<HTMLElement | null>
   stops: number
 }) {
-  const canvas = useRef<HTMLCanvasElement>(null)
+  const sky = useRef<HTMLDivElement>(null)
   const world = useRef<WorldController | null>(null)
-  const [ready, setReady] = useState(false)
   const reduced = useReducedMotion()
   const reducedNow = useRef(reduced)
   const progress = useRef(0)
@@ -60,52 +61,43 @@ export function HeroWorld({
     }
   }, [])
 
+  // The world: built once for the whole visit (homeWorld.ts); this visit takes its canvas, tells it where the page
+  // is, and gives it back when it leaves.
   useEffect(() => {
+    const container = sky.current
+    const element = finale.current
+    let held: HomeWorld | null = null
     let cancelled = false
-    let controller: WorldController | null = null
-    const start = async () => {
-      let createWorld: typeof import('../../world').createWorld
-      try {
-        ;({ createWorld } = await import('../../world'))
-      } catch {
-        return // the 3D code couldn't be downloaded (offline, say): the CSS sky stays
-      }
-      if (cancelled || !canvas.current) return
-      const element = canvas.current
-      controller = await createWorld(element, {
-        reducedMotion: reducedNow.current,
-        onReady: () => setReady(true),
-        // where the Earth ends up on screen: the finale lays its ring of links round it
-        onEarth: ({ x, y, radius }) => {
-          const element = finale.current
-          if (!element) return
-          element.style.setProperty('--earth-x', `${x.toFixed(1)}px`)
-          element.style.setProperty('--earth-y', `${y.toFixed(1)}px`)
-          element.style.setProperty('--earth-r', `${radius.toFixed(1)}px`)
-        },
-      })
-      if (cancelled) {
-        controller?.dispose()
-        return
-      }
-      if (!controller) {
-        element.hidden = true // no WebGL2: the CSS sky stays
-        return
-      }
+    // where the Earth ends up on screen: the finale lays its ring of links round it
+    const placeEarth = ({ x, y, radius }: Disc) => {
+      element?.style.setProperty('--earth-x', `${x.toFixed(1)}px`)
+      element?.style.setProperty('--earth-y', `${y.toFixed(1)}px`)
+      element?.style.setProperty('--earth-r', `${radius.toFixed(1)}px`)
+    }
+    void homeWorld(reducedNow.current).then((got) => {
+      if (cancelled || !container) return
+      held = got
+      container.append(held.canvas)
+      if (held.earth) placeEarth(held.earth)
+      held.listen({ ready: finishBoot, earth: placeEarth })
+      const controller = held.controller
+      if (!controller) return finishBoot() // no WebGL2: the CSS sky stays
+      if (held.ready) finishBoot()
+      controller.setReducedMotion(reducedNow.current)
       controller.setProgress(progress.current)
       controller.setJourney(along.current)
       controller.setFinale(climbed.current)
       controller.setActive(onScreen.current.size > 0)
       world.current = controller
-    }
-    const idle = window.requestIdleCallback?.(() => void start(), { timeout: 1500 })
-    const timer = idle === undefined ? window.setTimeout(() => void start(), 200) : undefined
+    })
     return () => {
       cancelled = true
-      if (idle !== undefined) window.cancelIdleCallback(idle)
-      window.clearTimeout(timer)
-      controller?.dispose()
+      world.current?.setActive(false)
       world.current = null
+      if (held) {
+        held.listen({})
+        park(held.canvas)
+      }
     }
   }, [finale])
 
@@ -184,7 +176,7 @@ export function HeroWorld({
     if (reduced || !riseElement || !journeyElement || !finaleElement) return
     const lenis = new Lenis({ autoRaf: true, lerp: 0.07 })
     // where the page rests, as scroll positions: the top (inside the clouds), the end of the rise, each stop, and
-    // the end of the finale (the whole Earth); past that (the credits) it scrolls freely
+    // the end of the finale (the whole Earth), which is the end of the page
     const rests = () => {
       const top = (element: HTMLElement) => element.getBoundingClientRect().top + scrollY
       const points = [0, top(riseElement) + riseElement.offsetHeight - innerHeight]
@@ -307,8 +299,6 @@ export function HeroWorld({
   }, [rise, journey, finale])
 
   return (
-    <div className="home-sky" aria-hidden="true">
-      <canvas ref={canvas} className="world-canvas" data-ready={ready || undefined} />
-    </div>
+    <div ref={sky} className="home-sky" aria-hidden="true" />
   )
 }

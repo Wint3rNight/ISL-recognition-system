@@ -1,10 +1,9 @@
 // The Earth at night, for the finale: NASA's "Earth at Night" map (city lights seen by the Suomi NPP satellite, a
 // public-domain image) on a globe of the real size, placed so it lines up with the mountains (geo.ts). A thin edge of
-// daylight shows on its western side, where the sun has just set, and a ring of air round it. The light that lifted
-// off Everest's summit is one point on the Himalaya by the end; then points of light come up across India, outward
-// from it, each staying in its own place and breathing softly, now and then brightening: people talking face to face,
-// everywhere. An illustration, not data: no numbers, nothing "live", and no lines between places (the site is for
-// talking in person, not calls).
+// daylight shows on its western side, where the sun has just set, and a ring of air round it. Once the camera has
+// arrived, points of light come up across India, outward from its middle, each staying in its own place and breathing
+// softly, now and then brightening: people talking face to face, everywhere. An illustration, not data: no numbers,
+// nothing "live", and no lines between places (the site is for talking in person, not calls).
 //
 // It has its own scene and camera (the camera copies the world's, but sees out to 200,000 km instead of 140), drawn
 // after the clouds (post.ts). The map is fetched only when it's about to be needed (load()), and decoded off the page's
@@ -30,7 +29,7 @@ import {
 import nightLarge from './assets/earth-night-4096.jpg?url'
 import nightSmall from './assets/earth-night-2048.jpg?url'
 import { direction, EARTH_AXES, EARTH_CENTRE, EARTH_RADIUS, place } from './geo'
-import { INDIA, INDIA_WEST, LAND, SUMMIT } from './finale'
+import { INDIA, INDIA_WEST, LAND } from './finale'
 
 // where the points come up (latitude, longitude)
 const CITIES = {
@@ -70,8 +69,7 @@ const CITIES = {
   vijayawada: [16.51, 80.65],
 } as const
 const GOLD = new Color(1, 0.78, 0.46) // like the city lights
-const LIFT = 2.5 // km the light rises off the summit
-const RIPPLE = 1100 // km a second: how fast the points come up outward from the summit
+const RIPPLE = 1100 // km a second: how fast the points come up outward from the middle of India
 
 const globeVertex = /* glsl */ `
   varying vec3 vWorld;
@@ -139,7 +137,7 @@ const airFragment = /* glsl */ `
   }
 `
 
-// A soft round glow that always faces the camera: the light over the summit, and the points across India.
+// A soft round glow that always faces the camera: the points across India.
 const glowVertex = /* glsl */ `
   varying vec2 vUv;
   void main() {
@@ -246,18 +244,12 @@ export function createGlobe(): Globe {
     return mesh
   }
 
-  // the light over the summit
-  const lightAlpha = { value: 0 }
-  const light = makeGlow(lightAlpha)
-  const lightAt = new Vector3()
-
-  // the points across India, coming up outward from the summit, each with its own rhythm
-  const summitDirection = SUMMIT.clone().sub(EARTH_CENTRE).normalize()
+  // the points across India, coming up outward from its middle, each with its own rhythm
   const points: Point[] = Object.values(CITIES).map(([lat, lon], i) => {
     const alpha = { value: 0 }
     const mesh = makeGlow(alpha)
     place(lat, lon, 5, mesh.position)
-    const distance = direction(lat, lon).angleTo(summitDirection) * EARTH_RADIUS
+    const distance = direction(lat, lon).angleTo(INDIA) * EARTH_RADIUS
     return { mesh, alpha, delay: 0.3 + distance / RIPPLE + (i % 3) * 0.12, period: 3.2 + (i % 5) * 0.55, phase: i * 2.1, flareEvery: 7 + (i % 7) * 1.4 }
   })
 
@@ -312,14 +304,6 @@ export function createGlobe(): Globe {
       // the ring of air only from outside it (it's 160 km deep): from inside, it isn't a ring
       airUniforms.uOpacity.value = shown * smooth(170, 450, height)
       globe.visible = air.visible = shown > 0
-
-      // the light: it lifts a little off the summit and stays, breathing softly; from close up a bright point, from
-      // space a smaller one, a little bigger than the points that come up round it
-      lightAlpha.value = f > 0 ? Math.min(1, f / 0.03) * (still ? 1 : 0.88 + 0.12 * Math.sin(time * 1.9)) : 0
-      lightAt.copy(SUMMIT)
-      lightAt.y += LIFT * smooth(0, 0.08, f)
-      sized(light, lightAt, 40 - 24 * smooth(20, 1500, height))
-      light.visible = lightAlpha.value > 0
 
       // once the camera has arrived, the points: each fades in (the near ones first), then breathes, and now and then
       // brightens for a moment; scrolling back up, they fade out

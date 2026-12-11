@@ -1,5 +1,5 @@
 import { type CSSProperties, useRef } from 'react'
-import { Trans, useTranslation } from 'react-i18next'
+import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 
 import { SECTIONS } from '../../app/sections'
@@ -74,15 +74,6 @@ export default function HomePage() {
           </nav>
         </div>
       </section>
-      <p className="inner hero-credits">
-        <Trans
-          i18nKey="home.credits"
-          components={{
-            terrain: <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noreferrer" />,
-            nasa: <a href="https://svs.gsfc.nasa.gov/30028/" target="_blank" rel="noreferrer" />,
-          }}
-        />
-      </p>
     </>
   )
 }

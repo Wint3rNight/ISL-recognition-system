@@ -1,22 +1,18 @@
 // The finale's timing, shared by the camera (rig.ts) and the globe (globe.ts). f runs from 0 (the last stop, over the
-// moonlit range) to 1. A point of light lifts off Everest's summit and hangs there, and the camera climbs away from it,
-// from 10 km out to 25,000. The camera keeps the horizon where it was in the view, tilting down only as far as the
+// moonlit range) to 1. The camera climbs away from Everest, from 10 km out to 25,000. The camera keeps the horizon where it was in the view, tilting down only as far as the
 // horizon sinks (the higher you are, the further below level the Earth's edge is), so the climb reads as rising, not
 // looking around. High up, where only stars and dark ground slide past, it turns slowly to face north; then it looks
-// down on the whole Earth, north up, India in the middle (at LAND). The light is one point on the Himalaya by then, and
-// more points come up across India, each in its own place: people talking face to face, everywhere.
+// down on the whole Earth, north up, India in the middle (at LAND), and points of light come up across India, each in
+// its own place: people talking face to face, everywhere.
 
 import { MathUtils } from 'three'
 
-import { direction, EARTH_RADIUS, place } from './geo'
+import { direction, EARTH_RADIUS } from './geo'
 
 export const FINAL_DISTANCE = 31000 // km from the Earth's centre: the whole Earth fills about two thirds of the view
 export const LAND = 0.8 // the camera has arrived; after it, the points of light come up across India
 const CLIMB = 0.04 // the climb starts here
 const RAMP = 0.25 // the share of the climb spent speeding up at the start, and slowing down at the end
-
-// where the light lifts off: Everest's summit
-export const SUMMIT = place(27.988, 86.925, 8.85)
 
 // how high the camera is (km above sea level) at f, starting from `start` (the last stop's height): it grows by the
 // same factor for every bit of scroll, so the climb feels steady from 10 km out to 25,000

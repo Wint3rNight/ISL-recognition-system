@@ -99,6 +99,14 @@
   .world-canvas[data-ready] {
     opacity: 1;
   }
+  /* where the home world's canvas waits, drawing nothing, while the visitor is on another page (homeWorld.ts) */
+  .world-parking {
+    position: fixed;
+    inset: 0;
+    z-index: -2;
+    visibility: hidden;
+    pointer-events: none;
+  }
 
   /* ---- the skip link: hidden until it gets focus ---- */
   .skip {
@@ -607,10 +615,13 @@
   }
   /* wide enough: round the Earth, centred on a faint orbit just outside its edge */
   @media (min-aspect-ratio: 3/2) {
-    .finale-ring {
+    /* (".finale-stage >" so .inner, later in this file, can't put back its width limit, margins or padding, which
+       would shift the ring off the Earth on wide screens) */
+    .finale-stage > .finale-ring {
       --orbit: calc(var(--earth-r) + 5.4rem);
       position: absolute;
       inset: 0;
+      width: auto;
       max-width: none;
       margin: 0;
       padding: 0;
@@ -671,15 +682,6 @@
   }
   [data-finale='arrived'] .tabbar {
     translate: 0 1.5rem;
-  }
-  .hero-credits {
-    padding-block: 2rem 3rem;
-    font-size: 0.75rem;
-    opacity: 0.8;
-  }
-  .hero-credits a {
-    text-decoration: underline;
-    text-underline-offset: 2px;
   }
 
   /* ---- the round cursor (app/Cursor.tsx). While it's on, the normal arrow is hidden everywhere except in text
@@ -1101,6 +1103,70 @@
   }
   .page-enter {
     animation: condense-in 0.9s var(--ease) backwards; /* not "both": a transform or filter left on would trap fixed children (the home sky) */
+  }
+
+  /* ---- moving between pages (app/router.tsx): the new page slides up over the one you were on, like a sheet laid on
+     top, while the old one dims under it; going to the home page the sheet slides down off it instead, and the home
+     page brightens back. The bar at the top, the phone tab bar and the round cursor stay where they are: they're
+     named only while a page slides (data-sliding), since a named element also stops the glass under it blurring what's
+     behind. Browsers without view transitions just swap the page, with .page-enter's small entrance. ---- */
+  [data-sliding] .top {
+    view-transition-name: top-bar;
+  }
+  [data-sliding] .tabbar {
+    view-transition-name: tab-bar;
+  }
+  [data-sliding] .cursor-ring {
+    view-transition-name: cursor-ring;
+  }
+  [data-sliding] .cursor-dot {
+    view-transition-name: cursor-dot;
+  }
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: 0.75s;
+    animation-timing-function: var(--ease);
+    animation-fill-mode: both;
+  }
+  ::view-transition-new(root) {
+    animation-name: sheet-in;
+    box-shadow: 0 -1.5rem 4rem rgb(0 0 0 / 0.3);
+  }
+  ::view-transition-old(root) {
+    animation-name: sheet-under;
+  }
+  html[data-nav-to='home']::view-transition-old(root) {
+    z-index: 1;
+    animation-name: sheet-off;
+    box-shadow: 0 -1.5rem 4rem rgb(0 0 0 / 0.3);
+  }
+  html[data-nav-to='home']::view-transition-new(root) {
+    animation-name: sheet-uncover;
+  }
+  @keyframes sheet-in {
+    from {
+      transform: translateY(100vh);
+    }
+  }
+  @keyframes sheet-under {
+    to {
+      filter: brightness(0.5);
+    }
+  }
+  @keyframes sheet-off {
+    to {
+      transform: translateY(100vh);
+    }
+  }
+  @keyframes sheet-uncover {
+    from {
+      filter: brightness(0.5);
+    }
+  }
+  @supports (view-transition-name: none) {
+    .page-enter {
+      animation: none;
+    }
   }
 
   /* ---- the emergency card and other full-screen messages ---- */
@@ -1941,6 +2007,11 @@
 [data-motion='reduced'] *::after {
   animation: none !important;
   transition: none !important;
+}
+[data-motion='reduced']::view-transition-group(*),
+[data-motion='reduced']::view-transition-old(*),
+[data-motion='reduced']::view-transition-new(*) {
+  animation: none !important;
 }
 /* with reduced motion there's no climb to scroll through: the finale is a screen and a half */
 [data-motion='reduced'] .finale {
