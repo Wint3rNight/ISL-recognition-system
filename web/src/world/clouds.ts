@@ -130,7 +130,10 @@ const marchShader = /* glsl */ `
     vec3 q = p + vec3(0.0, uTime * 0.02, 0.0);
     float lump = texture(tNoise, q * 2.2).g;
     float shade = texture(tNoise, q * 0.9 + 7.3).b;
-    float d = clamp(uWhite * 1.25 * (0.55 + 0.45 * lump) * smoothstep(1.5, 0.3, near) * smoothstep(0.02, 0.12, near), 0.0, 1.0);
+    // as thick as it takes for the view to look about uWhite white: half strength, half hidden (the fog's depth along a
+    // ray is about 0.7 km at density 1, so this is -ln(1 - uWhite) / (EXTINCTION * 0.7))
+    float thick = -log(1.0 - 0.995 * uWhite) / (EXTINCTION * 0.7);
+    float d = clamp(thick * (0.55 + 0.45 * lump) * smoothstep(1.5, 0.3, near) * smoothstep(0.02, 0.12, near), 0.0, 1.0);
     return vec2(d, smoothstep(0.25, 0.75, shade * 0.6 + lump * 0.4));
   }
 
@@ -277,6 +280,7 @@ const marchShader = /* glsl */ `
         }
         sun = exp(-shade * EXTINCTION * 0.8);
       }
+      sun = mix(sun, 0.85, uWhite); // deep in a cut's cloud the light is even all round, as inside a real cloud
       sun *= smoothstep(uLitAbove - 0.35, uLitAbove + 0.35, p.y);
       {
         float sigma = d * EXTINCTION;

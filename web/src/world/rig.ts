@@ -36,8 +36,10 @@ const STOPS = [
 ]
 // the stops after which the camera dives into the cloud sea and comes out at the next stop's place
 const CUTS = new Set([1, 3])
-const DIVE_TO = 5.9 // km: how deep into the cloud layer it goes (its top is at 7)
-const DIVE_AHEAD = 2.5 // km it flies forward on the way in, and on the way out
+const DIVE_TO = 5.6 // km: how deep into the cloud layer it goes (its top is at 7)
+const DIVE_AHEAD = 3.5 // km it flies forward on the way in, and on the way out
+const VEIL = CLOUD_TOP + 0.5 // km: it first drops to just above the cloud tops, then sinks slowly through the deck
+const DROP = 0.3 // the share of each half of a cut spent getting down to VEIL (or back up from it)
 
 export const OFFSET = -11 // degrees: the camera looks a little left of the massif, so it sits right of the text
 // on tall screens (phones) the text sits low instead: by the end of the rise and on the journey the camera looks this
@@ -119,26 +121,34 @@ export function createRig(camera: PerspectiveCamera): Rig {
           const t = ease(s)
           at.lerpVectors(a, b, t)
           look.lerpVectors(la, lb, t)
-        } else if (s < 0.5) {
-          // into the cloud: forward and down, faster as it goes, the view filling with white
-          view(k, turn, a, la)
-          inCloud(a, la, 1, b, lb)
-          const t = easeIn(s / 0.5)
-          at.lerpVectors(a, b, t)
-          look.lerpVectors(la, lb, t)
         } else {
-          // out of it at the next stop's place: up and forward, slowing as it levels out
-          view(k + 1, 1, b, lb)
-          inCloud(b, lb, -1, a, la)
-          const t = easeOut((s - 0.5) / 0.5)
-          at.lerpVectors(a, b, t)
-          look.lerpVectors(la, lb, t)
-        }
-        if (CUTS.has(k)) {
-          // the white is the cloud deck itself: it starts a little above the cloud tops and is complete 700 m into
-          // them, so it's full while the camera jumps (at DIVE_TO); wisps stream past from a little higher
-          white = smoothstep(CLOUD_TOP + 0.25, CLOUD_TOP - 0.7, at.y)
-          mist = smoothstep(CLOUD_TOP + 0.7, CLOUD_TOP - 0.1, at.y)
+          // A cut. The page's scroll is eased, fastest half-way, which is just where the cloud is; so through a cut
+          // the camera goes at the scroll's own pace (this undoes the easing), and the cloud closes in and opens up
+          // gradually instead of all at once.
+          const pace = 0.5 - Math.sin(Math.asin(1 - 2 * s) / 3)
+          if (pace < 0.5) {
+            // in: forward, down to just above the cloud tops, then sinking slowly through the deck as the view
+            // thickens to white
+            const u = pace / 0.5
+            view(k, turn, a, la)
+            inCloud(a, la, 1, b, lb)
+            at.lerpVectors(a, b, easeIn(u))
+            at.y = u < DROP ? a.y + (VEIL - a.y) * ease(u / DROP) : VEIL + (DIVE_TO - VEIL) * ((u - DROP) / (1 - DROP))
+            look.lerpVectors(la, lb, ease(u))
+          } else {
+            // out at the next stop's place: rising slowly through the deck as the view clears, then up to the stop,
+            // slowing as it arrives
+            const u = (pace - 0.5) / 0.5
+            view(k + 1, 1, b, lb)
+            inCloud(b, lb, -1, a, la)
+            at.lerpVectors(a, b, easeOut(u))
+            at.y = u < 1 - DROP ? DIVE_TO + (VEIL - DIVE_TO) * (u / (1 - DROP)) : VEIL + (b.y - VEIL) * ease((u - 1 + DROP) / DROP)
+            look.lerpVectors(la, lb, ease(u))
+          }
+          // the white is the cloud deck itself: a thin veil just above the cloud tops, complete a kilometre into
+          // them, so it's full while the camera jumps (at DIVE_TO); wisps stream past from well above
+          white = smoothstep(CLOUD_TOP + 0.4, CLOUD_TOP - 1, at.y)
+          mist = smoothstep(CLOUD_TOP + 1.3, CLOUD_TOP + 0.2, at.y)
         }
       }
       camera.position.set(at.x + sway.x, at.y + sway.y, at.z)
