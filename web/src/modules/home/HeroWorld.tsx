@@ -15,7 +15,7 @@ import { DARK_FROM } from './stops'
 //   as --s, which slides the track. The sun sets along the way; from the first dark stop the page turns to its dark
 //   glass.
 // Scrolling is smoothed on this page (Lenis), not with reduced motion; with reduced motion the stops stack instead.
-const HOLD = 0.35 // of each stop's scroll spent standing still
+const HOLD = 0.15 // of each stop's scroll spent standing still: short, so the scroll feels continuous, but you always come to rest at a stop (never inside a cloud-wall cut)
 // what counts as the page rather than the world behind it: pointing or clicking here never plays with the world
 const PAGE = 'a, button, input, select, textarea, label, .panel, .stop-preview, .hero-copy, .hero-reveal, .journey-dots, header, nav, dialog, .tabbar'
 
