@@ -519,6 +519,159 @@
   .hero-copy .btn:not(.btn-primary):hover {
     background: rgb(14 12 36 / 0.6);
   }
+  /* ---- the finale: one more long stretch of scroll after the last stop while the world climbs out to the whole
+     Earth (--f, 0 to 1, from HeroWorld). Once the Earth is in view (data-arrived) a short line arrives beside it and
+     the seven sections ring it, on an orbit round the Earth's disc (--earth-x, --earth-y, --earth-r, from the world);
+     where the screen is too narrow for the ring they sit in a row under the line. Hidden before that, so nothing
+     invisible can get focus. ---- */
+  .finale {
+    --f: 0;
+    --earth-x: calc(50vw + 21vh);
+    --earth-y: 50vh;
+    --earth-r: 34vh;
+    position: relative;
+    height: 350vh;
+  }
+  .finale-stage {
+    position: sticky;
+    top: 0;
+    display: grid;
+    align-content: center;
+    height: 100svh;
+  }
+  .finale-stage > :is(.finale-copy, .finale-ring) {
+    width: 100%; /* .inner centres itself with auto margins, which in a grid would also shrink it to its text */
+    padding-block: 0; /* and its room for the bar at the top isn't needed here */
+  }
+  .finale-copy {
+    opacity: clamp(0, calc((var(--f) - 0.8) * 8), 1);
+    transform: translateY(calc((1 - clamp(0, calc((var(--f) - 0.8) * 8), 1)) * 1.2rem));
+  }
+  .finale:not([data-arrived='true']) :is(.finale-copy, .finale-ring) {
+    visibility: hidden;
+  }
+  .finale-title {
+    margin: 0;
+    max-width: 12ch;
+    font-size: clamp(2rem, 3.4vw, 3.4rem);
+    font-weight: 580;
+    line-height: 1.05;
+    letter-spacing: -0.02em;
+    text-shadow: 0 0 42px var(--halo);
+  }
+  .finale-ring ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 1.6rem 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  /* wide but not wide enough for the ring: they wrap in the space left of the Earth */
+  @media (min-aspect-ratio: 1/1) {
+    .finale-ring ul {
+      max-width: calc(var(--earth-x) - var(--earth-r) - var(--pad) - 2.5rem);
+    }
+  }
+  /* each link comes up in turn once the Earth has arrived */
+  .finale-ring li {
+    opacity: 0;
+    scale: 0.92;
+    transition:
+      opacity 0.7s var(--ease) calc(0.15s + var(--i) * 0.08s),
+      scale 0.9s var(--ease) calc(0.15s + var(--i) * 0.08s);
+  }
+  .finale[data-arrived='true'] .finale-ring li {
+    opacity: 1;
+    scale: 1;
+  }
+  .ring-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
+    min-height: 2.75rem;
+    padding: 0.5rem 1rem;
+    border-radius: 999px;
+    white-space: nowrap;
+    text-decoration: none;
+    font-weight: 540;
+    color: #fff;
+    background: rgb(14 12 36 / 0.5);
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.22);
+    backdrop-filter: blur(10px);
+    transition: background 0.25s, box-shadow 0.25s;
+  }
+  .ring-link:hover {
+    background: rgb(14 12 36 / 0.72);
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.45), 0 0 22px -6px var(--c);
+  }
+  /* wide enough: round the Earth, centred on a faint orbit just outside its edge */
+  @media (min-aspect-ratio: 3/2) {
+    .finale-ring {
+      --orbit: calc(var(--earth-r) + 5.4rem);
+      position: absolute;
+      inset: 0;
+      max-width: none;
+      margin: 0;
+      padding: 0;
+      pointer-events: none;
+    }
+    .finale-ring::before {
+      content: '';
+      position: absolute;
+      left: calc(var(--earth-x) - var(--orbit));
+      top: calc(var(--earth-y) - var(--orbit));
+      width: calc(2 * var(--orbit));
+      height: calc(2 * var(--orbit));
+      border-radius: 50%;
+      box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12);
+      opacity: clamp(0, calc((var(--f) - 0.8) * 8), 1);
+    }
+    .finale-ring ul {
+      display: block;
+      max-width: none;
+      margin: 0;
+    }
+    .finale-ring li {
+      position: absolute;
+      left: calc(var(--earth-x) + cos(var(--a)) * var(--orbit));
+      top: calc(var(--earth-y) + sin(var(--a)) * var(--orbit));
+      translate: -50% -50%;
+      pointer-events: auto;
+    }
+  }
+  @media (max-aspect-ratio: 1/1) {
+    .finale-stage {
+      align-content: end;
+      padding-bottom: 8svh; /* the tab bar has stepped aside */
+    }
+  }
+  /* once the Earth is there, the bar at the top steps aside, all but the emergency card, and so does the phone's tab
+     bar: the ring of links stands in for them (data-finale on <html>, from HeroWorld) */
+  .top .brand,
+  .top .nav,
+  .top-actions > :not(.alert-btn),
+  .tabbar {
+    transition:
+      opacity 0.5s var(--ease),
+      visibility 0.5s,
+      translate 0.5s var(--ease),
+      background 0.25s;
+  }
+  [data-finale='arrived'] :is(.top .brand, .top .nav, .top-actions > :not(.alert-btn), .tabbar) {
+    opacity: 0;
+    visibility: hidden;
+  }
+  [data-finale='arrived'] .alert-btn {
+    white-space: nowrap; /* there's room for it on one line now */
+  }
+  [data-finale='arrived'] .top::before {
+    opacity: 0;
+    transition: opacity 0.5s var(--ease);
+  }
+  [data-finale='arrived'] .tabbar {
+    translate: 0 1.5rem;
+  }
   .hero-credits {
     padding-block: 2rem 3rem;
     font-size: 0.75rem;
@@ -1788,4 +1941,13 @@
 [data-motion='reduced'] *::after {
   animation: none !important;
   transition: none !important;
+}
+/* with reduced motion there's no climb to scroll through: the finale is a screen and a half */
+[data-motion='reduced'] .finale {
+  height: 150vh;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-motion='system'] .finale {
+    height: 150vh;
+  }
 }

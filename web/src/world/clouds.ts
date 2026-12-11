@@ -86,7 +86,6 @@ const marchShader = /* glsl */ `
 
   float remap(float v, float a, float b, float c, float d) { return c + (v - a) / (b - a) * (d - c); }
   float hg(float c, float g) { float g2 = g * g; return (1.0 - g2) / (12.566 * pow(1.0 + g2 - 2.0 * g * c, 1.5)); }
-  float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 
   // How dense the cloud is at p, 0 to 1; without detail it's cheaper and softer (for the light steps). A large noise
   // says where the cloud is thick or thin, a smaller one makes the billows, and the higher a point is in the layer,
@@ -243,9 +242,11 @@ const marchShader = /* glsl */ `
 
     float cosLight = dot(dir, uLight);
     float phase = 0.08 + mix(hg(cosLight, 0.55), hg(cosLight, -0.15), 0.4);
-    // Each step samples at a random point inside it (a different one each frame): fixed sample distances show as
-    // stripes where a ray skims a cloud top; random ones make fine noise that the blending over frames smooths away.
-    float jitter = hash(gl_FragCoord.xy + fract(uFrame * 0.618) * 97.0);
+    // Each step samples at an offset point inside it (a different one each frame): fixed sample distances show as
+    // stripes where a ray skims a cloud top. The offsets come from interleaved gradient noise rather than random
+    // numbers: neighbouring pixels get offsets spread evenly between 0 and 1 instead of clumping, so the noise left
+    // over is much finer and the blending over frames smooths it away faster, and it shifts every frame.
+    float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * mod(uFrame, 64.0), vec2(0.06711056, 0.00583715))));
     float t = t0;
     float transmittance = 1.0;
     vec3 light = vec3(0.0);

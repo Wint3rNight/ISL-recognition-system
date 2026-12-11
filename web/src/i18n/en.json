@@ -36,9 +36,10 @@
     "lede": "Sign to your camera and Ishaara says it out loud. Their answer comes back as text you can read. No account, nothing to install.",
     "start": "Start translating",
     "browse": "Browse the signs",
-    "credits": "Mountains from real heights: <terrain>Terrain Tiles</terrain> by Mapzen, SRTM and GMTED2010 data courtesy of the U.S. Geological Survey.",
+    "credits": "Mountains from real heights: <terrain>Terrain Tiles</terrain> by Mapzen, SRTM and GMTED2010 data courtesy of the U.S. Geological Survey. The Earth at night: <nasa>Earth at Night</nasa> by NASA Earth Observatory and NOAA NGDC, from the Suomi NPP satellite.",
     "scroll": "Scroll to rise",
-    "reveal": "Translate, talk, learn and play. All in Indian Sign Language."
+    "reveal": "Translate, talk, learn and play. All in Indian Sign Language.",
+    "finaleTitle": "Talk to anyone you meet."
   },
   "model": {
     "ready": "Translator: ready",

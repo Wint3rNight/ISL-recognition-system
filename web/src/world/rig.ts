@@ -221,10 +221,9 @@ export function createRig(camera: PerspectiveCamera): Rig {
           at.lerpVectors(a, b, t)
           look.lerpVectors(la, lb, t)
         } else {
-          // A cut. The page's scroll is eased, fastest half-way, which is just where the cloud is; so through a cut
-          // the camera goes at the scroll's own pace (this undoes the easing), and the cloud closes in and opens up
-          // gradually instead of all at once.
-          const pace = 0.5 - Math.sin(Math.asin(1 - 2 * s) / 3)
+          // A cut: through it the camera goes at the scroll's own pace (not eased, which would be fastest half-way,
+          // just where the cloud is), so the cloud closes in and opens up gradually instead of all at once.
+          const pace = s
           if (pace < 0.5) {
             // in: forward, down to just above the cloud tops, then sinking slowly through the deck as the view
             // thickens to white

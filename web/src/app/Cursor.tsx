@@ -57,11 +57,12 @@ export function Cursor() {
       show(seen && !target?.closest(TEXT))
       state()
     }
-    // the ring catches up with the dot over a few frames (at once with reduced motion), then the loop stops
+    // the ring drifts after the dot, calmly (about 1/7 s to close most of the gap; at once with reduced motion), then
+    // the loop stops
     const step = (now: number) => {
       const dt = last ? Math.min(0.05, (now - last) / 1000) : 1 / 60
       last = now
-      const k = reduced ? 1 : 1 - Math.exp(-dt * 20)
+      const k = reduced ? 1 : 1 - Math.exp(-dt * 7)
       trail.x += (pointer.x - trail.x) * k
       trail.y += (pointer.y - trail.y) * k
       ringElement.style.transform = `translate3d(${trail.x}px, ${trail.y}px, 0)`

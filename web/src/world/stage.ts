@@ -26,9 +26,10 @@ export interface Stage {
 
 const MAX_PIXEL_RATIO = 1.75
 
-// Null when the browser can't give a WebGL2 context.
+// Null when the browser can't give a WebGL2 context. It asks for the faster graphics chip where a computer has two
+// (browsers on Macs, for one, switch to it for this; on Linux the browser picks one when it starts, so it's up to them).
 export function createStage(canvas: HTMLCanvasElement): Stage | null {
-  const context = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: true, stencil: false, powerPreference: 'default' })
+  const context = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: true, stencil: false, powerPreference: 'high-performance' })
   if (!context) return null
   const renderer = new WebGLRenderer({ canvas, context, antialias: false, alpha: false })
   renderer.setPixelRatio(Math.min(devicePixelRatio, MAX_PIXEL_RATIO))
