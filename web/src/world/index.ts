@@ -4,6 +4,7 @@
 
 import { Vector3 } from 'three'
 
+import { createBirds } from './birds'
 import { CloudPass } from './clouds'
 import { makeCloudNoise } from './noise'
 import { createPost } from './post'
@@ -30,9 +31,9 @@ export interface WorldController {
   // whether a summit standing out of the clouds is under the point (x, y), 0 to 1 from the top left of the screen
   // (the answer comes a frame or so later: the clouds are asked how much they cover that point)
   summitAt(x: number, y: number): Promise<boolean>
-  // a click at (x, y): on a summit, an echo spreads over the clouds from it; at night, on a cloud, a flash lights it
-  // from inside, on the open sky a star shoots off from there, and on the moon an eclipse starts (none of them with
-  // reduced motion; resting the mouse on the moon starts an eclipse too)
+  // a click at (x, y): on the geese, they scatter; on a summit, an echo spreads over the clouds from it; at night, on
+  // a cloud, a flash lights it from inside, on the open sky a star shoots off from there, and on the moon an eclipse
+  // starts (none of them with reduced motion; resting the mouse on the moon starts an eclipse too)
   poke(x: number, y: number): void
   dispose(): void
 }
@@ -45,7 +46,8 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions)
   if (!stage) return null
   const noise = makeCloudNoise(stage.renderer)
   const clouds = new CloudPass(stage.camera, noise.texture)
-  const post = createPost(stage.renderer, stage.scene, stage.camera, [clouds])
+  const birds = createBirds()
+  const post = createPost(stage.renderer, stage.scene, stage.camera, [clouds], birds.scene)
   stage.setDraw(() => post.render(0))
 
   const sky = createSky()
@@ -79,8 +81,10 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions)
   // the pointer parts the near wisps and leans the camera a little; the camera also drifts slowly on its own
   const pointer = { x: 0, y: 0 }
   const lean = { x: 0, y: 0 }
-  // where the mouse is (0 to 1 from the top left), while it's over the page: for the eclipse
-  const mouse = { x: 0, y: 0, over: false }
+  // where the mouse is (0 to 1 from the top left) while it's over the page, and how fast it's moving (screen heights
+  // a second, smoothed): for the eclipse and the geese
+  const mouse = { x: 0, y: 0, over: false, speed: 0 }
+  const mouseBefore = { x: 0, y: 0 }
   const onPointer = (e: PointerEvent) => {
     pointer.x = (e.clientX / innerWidth) * 2 - 1
     pointer.y = (e.clientY / innerHeight) * 2 - 1
@@ -170,6 +174,17 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions)
   // and now and then one on its own, the clue that the night sky can be clicked; the first comes soon after dark
   let nextMeteor = 6
 
+  // The birds: once the visitor has stopped scrolling for a few seconds anywhere on the journey, in daylight or dusk,
+  // a few glide down into the valley. Scrolling on leaves them behind in their valley, like everything else.
+  const BIRDS_AFTER = 3 // s without scrolling
+  const BIRDS_REST = 20 // s after a group has glided all the way off before the next can come (none if the visitor
+  // scrolled away from them: the next stop gets its own)
+  const BIRDS_UNTIL = 0.2 // how far into the night (look.ts) they still come: not at the night stops
+  const seen = { progress: -1, journey: -1 }
+  let still = 0 // s since the page last scrolled
+  let birdsBack = 0 // from this time the next group can come
+  let leftBehind = false // the visitor scrolled on while the last group was up
+
   // The eclipse: while the mouse rests on the moon, or for a few seconds after a tap or click on it, the Earth's
   // shadow slides over it (ECLIPSE in look.ts goes up to 1); then it slides off again.
   const MOON_REACH = Math.cos(0.0145 * 1.6) // the moon is 0.0145 radians across its middle; this counts a little past its edge
@@ -200,6 +215,20 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions)
       if (from) shootingStar(from, 0.7)
     }
     sky.update(time)
+    const step = Math.max(dt, 1e-3)
+    const moved = Math.hypot(((mouse.x - mouseBefore.x) * innerWidth) / innerHeight, mouse.y - mouseBefore.y) / step
+    mouse.speed += (moved - mouse.speed) * (1 - Math.exp(-step * 30)) // smoothed over a couple of frames only
+    Object.assign(mouseBefore, { x: mouse.x, y: mouse.y })
+    const scrolled = Math.abs(progress - seen.progress) > 1e-4 || Math.abs(journey - seen.journey) > 1e-4
+    still = scrolled ? 0 : still + dt
+    Object.assign(seen, { progress, journey })
+    if (birds.flying) {
+      if (scrolled) leftBehind = true
+      birdsBack = leftBehind ? 0 : time + BIRDS_REST
+    } else if (still >= BIRDS_AFTER && time > birdsBack && progress >= 0.98 && NIGHT.value < BIRDS_UNTIL && !reduced) {
+      birds.launch(camera)
+      leftBehind = false
+    }
     const night = NIGHT.value >= NIGHT_FROM && !reduced
     const shade = night && (time < eclipseHold || (mouse.over && onMoon(mouse.x, mouse.y)))
     ECLIPSE.value = Math.min(1, Math.max(0, ECLIPSE.value + (shade ? dt / ECLIPSE_IN : -dt / ECLIPSE_OUT)))
@@ -212,6 +241,10 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions)
     const sway = reduced ? { x: 0, y: 0 } : { x: Math.sin((time * Math.PI * 2) / 23) * 0.02 + lean.x * 0.05, y: Math.sin((time * Math.PI * 2) / 31) * 0.012 - lean.y * 0.03 }
     setEvening(journey)
     rig.set(progress, journey, sway)
+    birds.follow(sway.x, sway.y)
+    camera.updateMatrixWorld()
+    birds.update(dt, camera, mouse.over ? mouse : null)
+    post.showFront(birds.flying)
   })
   stage.setAnimating(!reduced)
   void stage.drawn().then(() => {
@@ -232,7 +265,10 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions)
     },
     setReducedMotion(value) {
       reduced = value
-      if (reduced) ECLIPSE.value = 0
+      if (reduced) {
+        ECLIPSE.value = 0
+        birds.stop()
+      }
       stage.setAnimating(!reduced)
     },
     setActive(active) {
@@ -243,6 +279,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions)
     },
     poke(x, y) {
       if (reduced) return
+      if (birds.startle(camera, x, y)) return
       if (NIGHT.value >= NIGHT_FROM && onMoon(x, y)) {
         eclipseHold = clouds.time + 7
         return
@@ -273,6 +310,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions)
       document.documentElement.removeEventListener('pointerleave', onLeave)
       post.dispose()
       noise.dispose()
+      birds.dispose()
       terrain?.dispose()
       sky.dispose()
       stage.dispose()
