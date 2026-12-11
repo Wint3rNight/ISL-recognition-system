@@ -11,11 +11,11 @@
 // change doesn't show as a burst of grain.
 //
 // The pointer plays with them two ways. Inside the clouds (the first screen) it parts the wisps around the camera,
-// through a small picture of where it has been. Above them it leaves a wake on the sea of clouds: its line of sight
-// each move sweeps a narrow beam from the camera across where the pointer went, which softly lights the cloud it meets
-// (warm by day, silver at night), wherever along the beam that is; the sweeps drift with the clouds and fade over a few
-// seconds, so the pointer leaves an unbroken trail of light on the sea of clouds, however fast it moves. (Parting them doesn't work from up there: a dent the
-// pointer's size is smaller than one billow and, seen that flat, can't be told apart.) A click on a summit sends an
+// through a small picture of where it has been. Above them it pushes the sea of clouds aside: its line of sight each
+// move sweeps a narrow beam from the camera across where the pointer went, and the cloud inside the beam thins away
+// over a moment, so you see into the sea and through it to the valleys below; the sweeps drift with the clouds, and
+// once the pointer rests they fade and the cloud fills back in. Along the line of sight, not straight down: the camera
+// looks across the sea at a low angle, and a hole cut straight down would only show its far wall. A click on a summit sends an
 // echo: three rings of light that spread out over the cloud tops from the peak, each wider and fainter. At night a
 // click on a cloud lights it from inside, like lightning deep in it: a soft flash and a weaker second flicker, with a
 // faint one far off now and then on its own.
@@ -31,18 +31,19 @@ const TRAIL_W = 64 // the pointer's trail, as a small picture of the screen
 const TRAIL_H = 36
 const TRAIL_RADIUS = 0.07 // of the screen's width
 const TRAIL_FADE = 0.95 // kept each frame, so the parted wisps drift closed again
-const WAKE = 12 // sweeps in the wake
+const WAKE = 24 // sweeps in the wake (the pointer's path through the clouds)
 const WAKE_HEIGHT = CLOUD_TOP - 0.35 // about where the beam meets the cloud tops, km
-const WAKE_WIDTH = 0.028 // the beam's radius, per kilometre along it (so radians, seen from the camera)
-const WAKE_STEP = 0.05 // radians the pointer turns the beam before a new sweep starts
+const WAKE_WIDTH = 0.038 // the beam's radius, per kilometre along it (so radians, seen from the camera)
+const WAKE_STEP = 0.03 // radians the pointer turns the beam before a new sweep starts
 const WAKE_JUMP = 0.35 // radians: a jump bigger than this starts the trail afresh instead of sweeping across
-const WAKE_LIFE = 4 // seconds until a sweep has faded
+const WAKE_IN = 0.35 // seconds for the cloud in a new sweep to thin away
+const WAKE_LIFE = 4.5 // seconds until it has filled back in
 const ECHOES = 3 // echoes that can spread at once
 const ECHO_SPEED = 2.3 // how fast a ring spreads, km per second
 const ECHO_LIFE = 7.5 // seconds until an echo has faded out
 const BOLT_GAP = 1 // seconds a clicked flash must wait after the last one
 const WIND = new Vector3(0.06, 0, 0.015) // how the cloud shapes drift, km per second (see density() below)
-const GLOW_DAY = new Color('#ffd4ac').multiplyScalar(0.8) // the wake's light on the clouds by day, and at night
+const GLOW_DAY = new Color('#ffd4ac').multiplyScalar(0.8) // an echo's light on the clouds by day, and at night
 const GLOW_NIGHT = new Color('#b4c8ff').multiplyScalar(1.0)
 
 const vertexShader = /* glsl */ `
@@ -145,10 +146,10 @@ const marchShader = /* glsl */ `
     return vec2(d, smoothstep(0.25, 0.75, shade * 0.6 + lump * 0.4));
   }
 
-  // How much of the wake's light reaches p: for each sweep, by how close p is to the nearest beam in it (the beam
+  // How much the wake has thinned the cloud at p: for each sweep, by how close p is to the nearest beam in it (the beam
   // widens with distance, so it's about the same size on screen near or far), with a ragged edge from the noise.
-  float glowAt(vec3 p, float wobble) {
-    float glow = 0.0;
+  float thinAt(vec3 p, float wobble) {
+    float thin = 0.0;
     for (int i = 0; i < ${WAKE}; i++) {
       vec4 from = uWakeFrom[i];
       if (from.w <= 0.0) continue;
@@ -161,9 +162,9 @@ const marchShader = /* glsl */ `
       if (along <= 0.0) continue;
       float x = length(v - beam * along) / (along * ${WAKE_WIDTH});
       float k = smoothstep(1.0, 0.0, x + wobble * 0.35);
-      glow += from.w * k * k;
+      thin += from.w * k * k;
     }
-    return min(glow, 1.2);
+    return min(thin, 1.0);
   }
 
   // How much echo light reaches p: each echo's three rings, half a second apart, spreading at a steady speed, widening
@@ -212,7 +213,6 @@ const marchShader = /* glsl */ `
     t1 = min(t1, min(sceneT, MAX_DISTANCE));
     if (t1 <= t0) { gl_FragColor = vec4(0.0); return; }
 
-    // whether this ray looks anywhere near a beam's spot on the clouds (most don't, and skip the wake)
     // whether this ray passes near a flash (most don't, and skip it)
     bool boltOn = false;
     for (int i = 0; i < 2; i++) {
@@ -240,6 +240,7 @@ const marchShader = /* glsl */ `
       }
     }
 
+    // whether this ray looks anywhere near a beam of the wake (most don't, and skip it)
     bool wakeOn = false;
     for (int i = 0; i < ${WAKE}; i++) {
       if (uWakeFrom[i].w <= 0.0) continue;
@@ -274,6 +275,9 @@ const marchShader = /* glsl */ `
       float dt = 0.035 + t * 0.05;
       vec3 p = uCamera + dir * min(t + dt * jitter, t1);
       float cloud = density(p, true);
+      // the wake: the cloud thins away inside it, the thin parts first and the thick hearts of the billows last, so the
+      // opening has ragged edges like the cloud's own
+      if (wakeOn && cloud > 0.0) cloud = max(0.0, cloud - 1.4 * thinAt(p, texture(tNoise, p * 0.45).g - 0.5));
       vec2 white = whiteAt(p);
       float d = max(cloud, max(mistAt(p), white.x));
       if (push > 0.0) d *= 1.0 - push * 0.92 * smoothstep(1.8, 0.25, t);
@@ -321,9 +325,9 @@ const marchShader = /* glsl */ `
         vec3 ambient = mix(uHorizonAway * 0.45, mix(uHorizonSun, uZenith, 0.5) * 0.9, h);
         vec3 lit = uLightColor * sun * phase * 9.0 * mix(0.55, 1.0, powder) + ambient * (0.45 + 0.65 * h);
         if (white.x > cloud) lit *= 0.45 + 1.1 * white.y; // the whiteout's lumps, lighter and darker
-        if ((wakeOn || echoOn) && cloud > 0.002) {
+        if (echoOn && cloud > 0.002) {
           float wobble = texture(tNoise, p * 0.45).g - 0.5;
-          float glow = (wakeOn ? glowAt(p, wobble) : 0.0) + (echoOn ? echoAt(p, wobble) * 2.8 : 0.0);
+          float glow = echoAt(p, wobble) * 2.8;
           // like light through a gap in higher cloud: it catches the tops of the billows and leaves the hollows
           // between them dark, so the cloud's own shape shows instead of a flat patch
           float tops = smoothstep(0.12, 0.78, h);
@@ -698,14 +702,15 @@ export class CloudPass extends Pass {
     })
   }
 
-  // each sweep's strength: in quickly, held a moment, then fading; carried along with the drifting clouds
+  // each sweep's strength: thinning the cloud over a moment, held a little, then fading as it fills back in; carried
+  // along with the drifting clouds
   private updateWake() {
     const from = this.march.uniforms.uWakeFrom.value as Vector4[]
     const a = this.march.uniforms.uWakeA.value as Vector4[]
     const b = this.march.uniforms.uWakeB.value as Vector4[]
     this.sweeps.forEach((sweep, i) => {
       const age = this.time - sweep.born
-      const strength = age < 0 || age > WAKE_LIFE ? 0 : Math.min(1, age / 0.15) * Math.min(1, (WAKE_LIFE - age) / (WAKE_LIFE - 0.7))
+      const strength = age < 0 || age > WAKE_LIFE ? 0 : Math.min(1, age / WAKE_IN) * Math.min(1, (WAKE_LIFE - age) / (WAKE_LIFE - 1.2))
       from[i].set(sweep.from.x - WIND.x * age, sweep.from.y, sweep.from.z - WIND.z * age, strength * strength * (3 - 2 * strength))
       a[i].set(sweep.a.x, sweep.a.y, sweep.a.z, sweep.reach)
       b[i].set(sweep.b.x, sweep.b.y, sweep.b.z, 0)
