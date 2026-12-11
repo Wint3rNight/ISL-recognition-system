@@ -10,7 +10,7 @@ import { createPost } from './post'
 import { createRig, OFFSET } from './rig'
 import { createSky } from './sky'
 import { createStage } from './stage'
-import { aimMoon, CLOUD_BASE, setEvening } from './look'
+import { aimMoon, CLOUD_BASE, CLOUD_TOP, NIGHT, setEvening } from './look'
 import { loadTerrain, type Terrain } from './terrain'
 
 export interface WorldOptions {
@@ -30,7 +30,8 @@ export interface WorldController {
   // whether a summit standing out of the clouds is under the point (x, y), 0 to 1 from the top left of the screen
   // (the answer comes a frame or so later: the clouds are asked how much they cover that point)
   summitAt(x: number, y: number): Promise<boolean>
-  // a click at (x, y): on a summit, an echo spreads over the clouds from it (not with reduced motion)
+  // a click at (x, y): on a summit, an echo spreads over the clouds from it; at night, on a cloud, a flash lights it
+  // from inside (neither with reduced motion)
   poke(x: number, y: number): void
   dispose(): void
 }
@@ -124,12 +125,34 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions)
     return (await clouds.coverAt(renderer, x, y)) < 0.4 ? hit : null
   }
 
+  // A point inside the cloud sea along the line of sight through (x, y), a little under its surface, if the camera is
+  // above it and it isn't too far: where a flash goes.
+  const FLASH_DEPTH = CLOUD_TOP - 1.6 // km
+  function inCloud(x: number, y: number): Vector3 | null {
+    eye.copy(camera.position)
+    if (eye.y <= CLOUD_TOP) return null
+    ray.set(x * 2 - 1, 1 - y * 2, 0.5).unproject(camera).sub(eye).normalize()
+    if (ray.y >= -1e-3) return null
+    const t = (FLASH_DEPTH - eye.y) / ray.y
+    return t < 45 ? eye.clone().addScaledVector(ray, t) : null
+  }
+  const NIGHT_FROM = 0.45 // how far into the night (look.ts) before the clouds can flash
+
+  // now and then at night, a faint flash far off on its own: the only clue that the clouds can be clicked
+  let nextFaint = 14
+
   // the last clicked summit flashes briefly as its echo sets off
   const flash = { x: 0, z: 0, radius: 1.3, at: -1e9 }
 
   let disposed = false
   stage.onFrame((dt, time) => {
     clouds.time = time
+    if (NIGHT.value < NIGHT_FROM || reduced) nextFaint = time + 8 + Math.random() * 8
+    else if (time > nextFaint) {
+      nextFaint = time + 11 + Math.random() * 12
+      const far = inCloud(0.1 + Math.random() * 0.8, 0.6 + Math.random() * 0.25)
+      if (far && far.distanceTo(camera.position) > 14) clouds.bolt(far, far.distanceTo(camera.position), true)
+    }
     const since = time - flash.at
     terrain?.flash(flash.x, flash.z, flash.radius, since < 0 || since > 1 ? 0 : Math.min(1, since / 0.08) * (1 - since) ** 2 * 0.9)
     clouds.mist = 1 - Math.min(1, progress / 0.45) ** 2
@@ -168,14 +191,21 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions)
       return (await playable(x, y)) !== null
     },
     poke(x, y) {
-      void playable(x, y).then((hit) => {
-        if (!hit || disposed) return
-        const distance = hit.distanceTo(camera.position)
-        clouds.echo(hit.x, hit.z, distance)
-        flash.x = hit.x
-        flash.z = hit.z
-        flash.radius = 1.3 * Math.max(1, distance / 12) // a far summit's flash is wider, so it shows
-        flash.at = clouds.time
+      if (reduced) return
+      const peak = summit(x, y)?.clone()
+      void clouds.coverAt(renderer, x, y).then((cover) => {
+        if (disposed) return
+        if (peak && cover < 0.4) {
+          const distance = peak.distanceTo(camera.position)
+          clouds.echo(peak.x, peak.z, distance)
+          flash.x = peak.x
+          flash.z = peak.z
+          flash.radius = 1.3 * Math.max(1, distance / 12) // a far summit's flash is wider, so it shows
+          flash.at = clouds.time
+        } else if (cover > 0.6 && NIGHT.value >= NIGHT_FROM) {
+          const at = inCloud(x, y)
+          if (at) clouds.bolt(at, at.distanceTo(camera.position), false)
+        }
       })
     },
     dispose() {

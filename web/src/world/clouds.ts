@@ -10,7 +10,9 @@
 // (warm by day, silver at night), wherever along the beam that is; the sweeps drift with the clouds and fade over a few
 // seconds, so the pointer leaves an unbroken trail of light on the sea of clouds, however fast it moves. (Parting them doesn't work from up there: a dent the
 // pointer's size is smaller than one billow and, seen that flat, can't be told apart.) A click on a summit sends an
-// echo: three rings of light that spread out over the cloud tops from the peak, each wider and fainter.
+// echo: three rings of light that spread out over the cloud tops from the peak, each wider and fainter. At night a
+// click on a cloud lights it from inside, like lightning deep in it: a soft flash and a weaker second flicker, with a
+// faint one far off now and then on its own.
 
 import { Color, DataTexture, DataUtils, HalfFloatType, LinearFilter, Matrix4, RedFormat, ShaderMaterial, Vector2, Vector3, Vector4, WebGLRenderTarget, type DepthTexture, type PerspectiveCamera, type Texture, type WebGLRenderer } from 'three'
 import { Pass } from 'postprocessing'
@@ -31,6 +33,7 @@ const WAKE_LIFE = 4 // seconds until a sweep has faded
 const ECHOES = 3 // echoes that can spread at once
 const ECHO_SPEED = 2.3 // how fast a ring spreads, km per second
 const ECHO_LIFE = 7.5 // seconds until an echo has faded out
+const BOLT_GAP = 1 // seconds a clicked flash must wait after the last one
 const WIND = new Vector3(0.06, 0, 0.015) // how the cloud shapes drift, km per second (see density() below)
 const GLOW_DAY = new Color('#ffd4ac').multiplyScalar(0.8) // the wake's light on the clouds by day, and at night
 const GLOW_NIGHT = new Color('#b4c8ff').multiplyScalar(1.0)
@@ -71,6 +74,10 @@ const marchShader = /* glsl */ `
   uniform vec4 uWakeB[${WAKE}]; // and where it ends (xyz)
   uniform vec3 uGlow;
   uniform vec4 uEcho[${ECHOES}]; // each echo: its centre (x, z), its age in seconds, its size while it lasts (0 after)
+  uniform vec4 uBolt[2]; // each flash (a clicked one, a faint one on its own): its centre inside the cloud (xyz) and
+                         // how far its light reaches (w, km)
+  uniform vec2 uBoltPower; // how bright each is right now (0 when dark)
+  const vec3 BOLT_COLOR = vec3(0.82, 0.84, 1.0);
   varying vec2 vUv;
 
   const float EXTINCTION = 10.0; // how quickly dense cloud blocks light, per kilometre
@@ -175,6 +182,15 @@ const marchShader = /* glsl */ `
     if (t1 <= t0) { gl_FragColor = vec4(0.0); return; }
 
     // whether this ray looks anywhere near a beam's spot on the clouds (most don't, and skip the wake)
+    // whether this ray passes near a flash (most don't, and skip it)
+    bool boltOn = false;
+    for (int i = 0; i < 2; i++) {
+      if (uBoltPower[i] <= 0.0) continue;
+      vec3 toBolt = uBolt[i].xyz - uCamera;
+      float reach = min(1.0, uBolt[i].w * 2.2 / length(toBolt));
+      if (dot(dir, normalize(toBolt)) > sqrt(1.0 - reach * reach)) boltOn = true;
+    }
+
     // whether this ray crosses the cloud tops anywhere near an echo's rings (most don't, and skip them)
     bool echoOn = false;
     if (uCamera.y > uTop && dir.y < 0.0) {
@@ -210,6 +226,7 @@ const marchShader = /* glsl */ `
     float t = t0;
     float transmittance = 1.0;
     vec3 light = vec3(0.0);
+    vec3 boltLight = vec3(0.0); // a flash's light, kept apart so the haze dims it less
     float seen = 0.0; // how much cloud the ray saw, and how far away it was on average (for the haze)
     float seenAt = 0.0;
     // where the pointer has passed, the near wisps part
@@ -254,9 +271,27 @@ const marchShader = /* glsl */ `
           float tops = smoothstep(0.12, 0.78, h);
           lit += uGlow * min(glow, 3.0) * tops * mix(0.35, 1.0, powder);
         }
+        float bolt = 0.0;
+        if (boltOn && cloud > 0.002) {
+          // light from deep inside the cloud: brightest near the flash, and dimmed by how much cloud lies between the
+          // flash and p (three samples along the way), so it gets out where the cloud is thin and the thick billows
+          // stay dark against it
+          for (int i = 0; i < 2; i++) {
+            if (uBoltPower[i] <= 0.0) continue;
+            vec3 d = (p - uBolt[i].xyz) / uBolt[i].w;
+            float near = exp(-dot(d, d) * 1.6);
+            if (near < 0.01) continue;
+            vec3 toFlash = uBolt[i].xyz - p;
+            float thick = 0.0;
+            for (int j = 1; j <= 3; j++) thick += density(p + toFlash * (float(j) * 0.25), false);
+            thick *= length(toFlash) * 0.25;
+            bolt += uBoltPower[i] * near * exp(-thick * EXTINCTION * 0.45);
+          }
+        }
         float pass_ = exp(-sigma * dt);
         float share = transmittance * (1.0 - pass_);
         light += lit * share;
+        boltLight += BOLT_COLOR * bolt * 9.0 * share;
         seen += share;
         seenAt += share * t;
         transmittance *= pass_;
@@ -268,6 +303,7 @@ const marchShader = /* glsl */ `
     float sunSide = max(dot(normalize(dir.xz + 1e-5), normalize(uSun.xz)), 0.0);
     vec3 haze = mix(uHorizonAway, uHorizonSun, sunSide * sunSide);
     light = mix(light, haze * (1.0 - transmittance), far);
+    light += boltLight * (1.0 - 0.5 * far);
     gl_FragColor = vec4(light, 1.0 - transmittance);
   }
 `
@@ -339,6 +375,8 @@ export class CloudPass extends Pass {
   private moved: { x: number; y: number } | null = null
   private readonly echoes = Array.from({ length: ECHOES }, () => ({ x: 0, z: 0, size: 1, born: -1e9 }))
   private echoNext = 0
+  // the two flashes: a clicked one and a faint one on its own; where, how wide, how bright at its peak, and when
+  private readonly bolts = [0, 1].map(() => ({ at: new Vector3(), radius: 1, power: 0, born: -1e9 }))
   private readonly ray = new Vector3()
   private readonly eye = new Vector3()
   private readonly view: PerspectiveCamera
@@ -382,6 +420,8 @@ export class CloudPass extends Pass {
         uWakeA: { value: Array.from({ length: WAKE }, () => new Vector4()) },
         uWakeB: { value: Array.from({ length: WAKE }, () => new Vector4()) },
         uEcho: { value: Array.from({ length: ECHOES }, () => new Vector4()) },
+        uBolt: { value: [new Vector4(), new Vector4()] },
+        uBoltPower: { value: new Vector2() },
         uGlow: { value: new Color() },
       },
     })
@@ -479,6 +519,32 @@ export class CloudPass extends Pass {
     echo.born = this.time
   }
 
+  // A flash inside the cloud at `at` (km), `distance` km from the camera: a clicked one (not within BOLT_GAP of the
+  // last; false if it was too soon) or a faint one on its own. Its light reaches further for a far cloud, so it shows.
+  bolt(at: Vector3, distance: number, faint: boolean): boolean {
+    const bolt = this.bolts[faint ? 1 : 0]
+    if (!faint && this.time - bolt.born < BOLT_GAP) return false
+    bolt.at.copy(at)
+    bolt.radius = Math.max(1.4, distance * 0.07)
+    bolt.power = faint ? 0.35 : 1
+    bolt.born = this.time
+    return true
+  }
+
+  // A flash's brightness over time: a quick flash, a weaker second flicker a third of a second later, then dark. Two
+  // flashes, under a second apart, never more: well under the three a second that can set off seizures.
+  private updateBolts() {
+    const power = this.march.uniforms.uBoltPower.value as Vector2
+    const centre = this.march.uniforms.uBolt.value as Vector4[]
+    const pulse = (t: number, height: number) => (t < 0 ? 0 : height * Math.min(1, t / 0.03) * Math.exp(-t / 0.13))
+    this.bolts.forEach((bolt, i) => {
+      const t = this.time - bolt.born
+      const now = t < 0 || t > 1.2 ? 0 : bolt.power * (pulse(t, 1) + pulse(t - 0.34, 0.55))
+      power.setComponent(i, now > 0.01 ? now : 0)
+      centre[i].set(bolt.at.x - WIND.x * t, bolt.at.y, bolt.at.z - WIND.z * t, bolt.radius)
+    })
+  }
+
   private updateEchoes() {
     const uniforms = this.march.uniforms.uEcho.value as Vector4[]
     this.echoes.forEach((echo, i) => {
@@ -540,6 +606,7 @@ export class CloudPass extends Pass {
     this.dropWake()
     this.updateWake()
     this.updateEchoes()
+    this.updateBolts()
     if (this.trailAlive) {
       let any = false
       for (let i = 0; i < this.trailData.length; i++) {
