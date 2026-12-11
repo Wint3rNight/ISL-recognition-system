@@ -31,7 +31,7 @@ export interface WorldController {
   // (the answer comes a frame or so later: the clouds are asked how much they cover that point)
   summitAt(x: number, y: number): Promise<boolean>
   // a click at (x, y): on a summit, an echo spreads over the clouds from it; at night, on a cloud, a flash lights it
-  // from inside (neither with reduced motion)
+  // from inside, and on the open sky a star shoots off from there (none of them with reduced motion)
   poke(x: number, y: number): void
   dispose(): void
 }
@@ -141,6 +141,28 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions)
   // now and then at night, a faint flash far off on its own: the only clue that the clouds can be clicked
   let nextFaint = 14
 
+  // The line of sight through (x, y) if it points up into the sky, a little above the horizon, or null.
+  function skyward(x: number, y: number): Vector3 | null {
+    ray.set(x * 2 - 1, 1 - y * 2, 0.5).unproject(camera).sub(camera.position).normalize()
+    return ray.y > 0.04 ? ray.clone() : null
+  }
+  // A shooting star from that direction in the sky: mostly sideways, one way or the other, and a little down.
+  const down = new Vector3()
+  const side = new Vector3()
+  const to = new Vector3()
+  function shootingStar(from: Vector3, strength: number) {
+    down.set(0, -1, 0).addScaledVector(from, from.y).normalize() // straight down the sky from there
+    side.crossVectors(from, down)
+    const length = 0.2 + Math.random() * 0.12 // radians: 11 to 18 degrees
+    to.copy(from)
+      .addScaledVector(side, (Math.random() < 0.5 ? -1 : 1) * length * 0.85)
+      .addScaledVector(down, length * 0.5)
+      .normalize()
+    sky.meteor(from, to, clouds.time, strength)
+  }
+  // and now and then one on its own, the clue that the night sky can be clicked; the first comes soon after dark
+  let nextMeteor = 6
+
   // the last clicked summit flashes briefly as its echo sets off
   const flash = { x: 0, z: 0, radius: 1.3, at: -1e9 }
 
@@ -153,6 +175,13 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions)
       const far = inCloud(0.1 + Math.random() * 0.8, 0.6 + Math.random() * 0.25)
       if (far && far.distanceTo(camera.position) > 14) clouds.bolt(far, far.distanceTo(camera.position), true)
     }
+    if (NIGHT.value < NIGHT_FROM || reduced) nextMeteor = time + 4 + Math.random() * 4
+    else if (time > nextMeteor) {
+      nextMeteor = time + 25 + Math.random() * 20
+      const from = skyward(0.15 + Math.random() * 0.7, 0.06 + Math.random() * 0.24)
+      if (from) shootingStar(from, 0.7)
+    }
+    sky.update(time)
     const since = time - flash.at
     terrain?.flash(flash.x, flash.z, flash.radius, since < 0 || since > 1 ? 0 : Math.min(1, since / 0.08) * (1 - since) ** 2 * 0.9)
     clouds.mist = 1 - Math.min(1, progress / 0.45) ** 2
@@ -205,6 +234,9 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions)
         } else if (cover > 0.6 && NIGHT.value >= NIGHT_FROM) {
           const at = inCloud(x, y)
           if (at) clouds.bolt(at, at.distanceTo(camera.position), false)
+        } else if (cover < 0.4 && NIGHT.value >= NIGHT_FROM) {
+          const from = skyward(x, y)
+          if (from) shootingStar(from, 1)
         }
       })
     },

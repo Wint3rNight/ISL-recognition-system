@@ -1,11 +1,16 @@
 // The evening sky: deep blue overhead fading to gold on the horizon under the sun and a cooler lilac away from it, with
-// the sun's disc and its glow; after sunset the Belt of Venus, then at night the stars and the moon. It's worked out
+// the sun's disc and its glow; after sunset the Belt of Venus, then at night the stars, the moon and now and then a
+// shooting star. It's worked out
 // from the direction each pixel looks in, so it stays right however the camera moves and tilts. One triangle that
 // covers the screen, drawn before anything else.
 
-import { BufferAttribute, BufferGeometry, Mesh, ShaderMaterial, type PerspectiveCamera } from 'three'
+import { BufferAttribute, BufferGeometry, Mesh, ShaderMaterial, Vector2, Vector3, type PerspectiveCamera } from 'three'
 
 import { BELT, BELT_PINK, EARTH_SHADOW, MOON_DIR, NIGHT, SKY_HORIZON_AWAY, SKY_HORIZON_SUN, SKY_ZENITH, SUN_COLOR, SUN_DIR } from './look'
+
+const METEORS = 3 // shooting stars that can be in the sky at once
+const METEOR_LIFE = 0.85 // s, for the head to cross its path
+const METEOR_TAIL = 0.4 // how much of its path the tail covers
 
 const vertexShader = /* glsl */ `
   varying vec2 vNdc;
@@ -28,6 +33,12 @@ const fragmentShader = /* glsl */ `
   uniform float uBeltStrength;
   uniform vec3 uMoon;
   uniform float uNight;
+  // shooting stars: where each one's path starts and ends, how far along it the head is (x, 0 to 1) and how bright it
+  // is (y, 0 when there's none)
+  #define METEORS ${METEORS}
+  uniform vec3 uMeteorFrom[METEORS];
+  uniform vec3 uMeteorTo[METEORS];
+  uniform vec2 uMeteor[METEORS];
   varying vec2 vNdc;
 
   float hash(vec3 p) {
@@ -52,9 +63,31 @@ const fragmentShader = /* glsl */ `
     return smoothstep(radius, 0.0, length(p - spot)) * brightness * (0.09 / radius) * 5.0;
   }
 
+  // Shooting stars: a bright head with a tail behind it that thins out toward its far end. The streak is about a pixel
+  // wide whatever the screen (pixel: how much of the sky one pixel covers), and dimmer when it's widened, like the stars.
+  vec3 meteors(vec3 dir, float pixel) {
+    vec3 light = vec3(0.0);
+    float width = max(pixel, 0.0003);
+    float thin = min(1.5, 0.0009 / width);
+    for (int i = 0; i < METEORS; i++) {
+      vec2 m = uMeteor[i];
+      if (m.y <= 0.0) continue;
+      vec3 head = normalize(mix(uMeteorFrom[i], uMeteorTo[i], m.x));
+      vec3 tail = normalize(mix(uMeteorFrom[i], uMeteorTo[i], max(0.0, m.x - ${METEOR_TAIL.toFixed(2)})));
+      vec3 along = head - tail;
+      // the nearest point on the streak, 0 at the tail's end to 1 at the head
+      float h = clamp(dot(dir - tail, along) / max(dot(along, along), 1e-10), 0.0, 1.0);
+      float streak = smoothstep(width * 1.3, 0.0, length(dir - tail - along * h)) * h * h;
+      float spark = smoothstep(width * 2.2, 0.0, length(dir - head));
+      light += (vec3(0.8, 0.87, 1.0) * streak + vec3(0.92, 1.0, 0.94) * spark * 1.6) * m.y * thin;
+    }
+    return light;
+  }
+
   void main() {
     vec4 view = uInverseProjection * vec4(vNdc, 1.0, 1.0);
     vec3 dir = normalize((uCameraWorld * vec4(view.xyz / view.w, 0.0)).xyz);
+    float pixel = length(fwidth(dir));
     float toSun = max(dot(dir, uSun), 0.0);
     // how close to the sun's side of the sky this direction is, looking around the horizon
     float sunSide = max(dot(normalize(dir.xz + 1e-5), normalize(uSun.xz)), 0.0);
@@ -86,6 +119,8 @@ const fragmentShader = /* glsl */ `
         vec3 moon = vec3(1.0, 0.97, 0.92) * 1.15 * (1.0 - seas) * (1.0 - 0.2 * edge * edge);
         col = mix(col, moon, smoothstep(1.0, 0.93, edge) * uNight);
       }
+      // shooting stars burn up in the air, in front of the moon; low down they fade out like the stars
+      col += meteors(dir, pixel) * uNight * smoothstep(0.0, 0.06, dir.y);
     }
     gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>
@@ -96,6 +131,11 @@ export interface Sky {
   readonly mesh: Mesh
   // before each frame: where the camera looks from
   follow(camera: PerspectiveCamera): void
+  // a shooting star whose head goes from one direction in the sky to another, starting now (time in seconds);
+  // strength 1 is a bright one. With all of them in use, the oldest one gives way.
+  meteor(from: Vector3, to: Vector3, time: number, strength: number): void
+  // before each frame: moves the shooting stars on
+  update(time: number): void
   dispose(): void
 }
 
@@ -121,8 +161,15 @@ export function createSky(): Sky {
       uBeltStrength: BELT,
       uMoon: { value: MOON_DIR },
       uNight: NIGHT,
+      uMeteorFrom: { value: Array.from({ length: METEORS }, () => new Vector3(0, 1, 0)) },
+      uMeteorTo: { value: Array.from({ length: METEORS }, () => new Vector3(0, 1, 0)) },
+      uMeteor: { value: Array.from({ length: METEORS }, () => new Vector2()) },
     },
   })
+  const meteorFrom = material.uniforms.uMeteorFrom.value as Vector3[]
+  const meteorTo = material.uniforms.uMeteorTo.value as Vector3[]
+  const meteorNow = material.uniforms.uMeteor.value as Vector2[]
+  const started = Array.from({ length: METEORS }, () => ({ at: -1e9, strength: 0 }))
   const mesh = new Mesh(geometry, material)
   mesh.frustumCulled = false
   mesh.renderOrder = -1
@@ -131,6 +178,26 @@ export function createSky(): Sky {
     follow(camera) {
       material.uniforms.uInverseProjection.value = camera.projectionMatrixInverse
       material.uniforms.uCameraWorld.value = camera.matrixWorld
+    },
+    meteor(from, to, time, strength) {
+      let slot = 0
+      for (let i = 1; i < METEORS; i++) if (started[i].at < started[slot].at) slot = i
+      meteorFrom[slot].copy(from)
+      meteorTo[slot].copy(to)
+      started[slot].at = time
+      started[slot].strength = strength
+    },
+    update(time) {
+      for (let i = 0; i < METEORS; i++) {
+        const t = (time - started[i].at) / METEOR_LIFE
+        if (t < 0 || t > 1) {
+          meteorNow[i].set(0, 0)
+          continue
+        }
+        // it flares up fast, burns brightest a little before halfway, and is gone by the end of its path
+        const brightness = Math.min(1, t / 0.1) * (1 - Math.max(0, (t - 0.4) / 0.6)) ** 1.5
+        meteorNow[i].set(t, brightness * started[i].strength)
+      }
     },
     dispose() {
       geometry.dispose()
