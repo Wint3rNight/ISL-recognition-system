@@ -15,7 +15,7 @@ import { useSettings } from './settingsStore'
 // with) by setting data-cursor-play on <html>.
 
 const CLICKABLE = 'a[href], button, [role="button"], label, summary, select, input[type="radio"], input[type="checkbox"], input[type="range"]'
-const TEXT = 'input:not([type="radio"], [type="checkbox"], [type="range"], [type="button"], [type="submit"], [type="file"], [type="color"]), textarea, [contenteditable="true"]'
+const TEXT = 'input:not([type="radio"], [type="checkbox"], [type="range"], [type="button"], [type="submit"], [type="file"], [type="color"]), textarea, [contenteditable="true"], [data-cursor="text"]'
 
 export function Cursor() {
   const cursor = useSettings((s) => s.cursor)

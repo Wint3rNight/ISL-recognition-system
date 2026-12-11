@@ -477,29 +477,38 @@
     transform: translateY(0.32em);
     filter: blur(6px);
   }
-  /* the visitor's own word (typed on the home page): smaller when it's long, so it never needs more room than the
-     longest of the headline's own words; a thin blinking caret after it while they're typing */
-  .hero-words > .hero-typed {
-    font-size: calc(var(--fit, 1) * 1em);
-    align-self: baseline;
+  /* the visitor's own word: a click on the word lays a text field (.hero-input) over the same spot. A long word gets
+     smaller (--fit) so it never needs more room than the longest of the headline's own words; only the text inside
+     shrinks, so the line keeps one baseline. */
+  .hero-words {
+    position: relative;
+    cursor: text;
   }
-  /* it follows the keys at once, with no wait before it comes in */
-  .hero-words > .hero-typed[data-state='on'] {
+  .hero-own > span {
+    font-size: calc(var(--fit, 1) * 1em);
+  }
+  .hero-words > .hero-own[data-state='on'] {
     transition-delay: 0ms;
   }
-  .hero-caret {
-    display: inline-block;
-    width: 0.06em;
-    height: 0.82em;
-    margin-left: 0.05em;
-    vertical-align: -0.06em;
-    background: currentColor;
-    animation: hero-caret 1.05s steps(1) infinite;
-  }
-  @keyframes hero-caret {
-    50% {
-      opacity: 0;
-    }
+  .hero-input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: calc(var(--fit, 1) * 1em);
+    letter-spacing: inherit;
+    text-shadow: inherit;
+    caret-color: currentColor;
+    outline: none;
+    /* a thin underline while it's being typed in, so it reads as a field */
+    box-shadow: inset 0 -0.05em 0 color-mix(in srgb, currentColor 55%, transparent);
   }
   /* the second button: darker glass, so it reads over the bright horizon too */
   .hero-copy .btn:not(.btn-primary) {
@@ -526,7 +535,7 @@
   html[data-cursor-on]:not(:has(dialog[open])) * {
     cursor: none !important;
   }
-  html[data-cursor-on] :is(input:not([type='radio'], [type='checkbox'], [type='range'], [type='button'], [type='submit'], [type='file'], [type='color']), textarea, [contenteditable='true']) {
+  html[data-cursor-on] :is(input:not([type='radio'], [type='checkbox'], [type='range'], [type='button'], [type='submit'], [type='file'], [type='color']), textarea, [contenteditable='true'], [data-cursor='text']) {
     cursor: text !important;
   }
   .cursor-dot,
