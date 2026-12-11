@@ -10,7 +10,7 @@ import { createPost } from './post'
 import { createRig, OFFSET } from './rig'
 import { createSky } from './sky'
 import { createStage } from './stage'
-import { aimMoon, CLOUD_BASE, CLOUD_TOP, NIGHT, setEvening } from './look'
+import { aimMoon, CLOUD_BASE, CLOUD_TOP, ECLIPSE, MOON_DIR, NIGHT, setEvening } from './look'
 import { loadTerrain, type Terrain } from './terrain'
 
 export interface WorldOptions {
@@ -31,7 +31,8 @@ export interface WorldController {
   // (the answer comes a frame or so later: the clouds are asked how much they cover that point)
   summitAt(x: number, y: number): Promise<boolean>
   // a click at (x, y): on a summit, an echo spreads over the clouds from it; at night, on a cloud, a flash lights it
-  // from inside, and on the open sky a star shoots off from there (none of them with reduced motion)
+  // from inside, on the open sky a star shoots off from there, and on the moon an eclipse starts (none of them with
+  // reduced motion; resting the mouse on the moon starts an eclipse too)
   poke(x: number, y: number): void
   dispose(): void
 }
@@ -78,12 +79,18 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions)
   // the pointer parts the near wisps and leans the camera a little; the camera also drifts slowly on its own
   const pointer = { x: 0, y: 0 }
   const lean = { x: 0, y: 0 }
+  // where the mouse is (0 to 1 from the top left), while it's over the page: for the eclipse
+  const mouse = { x: 0, y: 0, over: false }
   const onPointer = (e: PointerEvent) => {
     pointer.x = (e.clientX / innerWidth) * 2 - 1
     pointer.y = (e.clientY / innerHeight) * 2 - 1
+    if (e.pointerType === 'mouse') Object.assign(mouse, { x: e.clientX / innerWidth, y: e.clientY / innerHeight, over: true })
     if (!reduced) clouds.pointer(e.clientX / innerWidth, e.clientY / innerHeight)
   }
-  const onLeave = () => clouds.pointerLeft()
+  const onLeave = () => {
+    mouse.over = false
+    clouds.pointerLeft()
+  }
   addEventListener('pointermove', onPointer, { passive: true })
   document.documentElement.addEventListener('pointerleave', onLeave)
 
@@ -163,6 +170,17 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions)
   // and now and then one on its own, the clue that the night sky can be clicked; the first comes soon after dark
   let nextMeteor = 6
 
+  // The eclipse: while the mouse rests on the moon, or for a few seconds after a tap or click on it, the Earth's
+  // shadow slides over it (ECLIPSE in look.ts goes up to 1); then it slides off again.
+  const MOON_REACH = Math.cos(0.0145 * 1.6) // the moon is 0.0145 radians across its middle; this counts a little past its edge
+  const ECLIPSE_IN = 3.2 // s, from a full moon to all of it in the shadow
+  const ECLIPSE_OUT = 2.2 // s, back again
+  let eclipseHold = -1 // the shadow stays until this time, after a click on the moon
+  function onMoon(x: number, y: number) {
+    ray.set(x * 2 - 1, 1 - y * 2, 0.5).unproject(camera).sub(camera.position).normalize()
+    return ray.dot(MOON_DIR) > MOON_REACH
+  }
+
   // the last clicked summit flashes briefly as its echo sets off
   const flash = { x: 0, z: 0, radius: 1.3, at: -1e9 }
 
@@ -182,6 +200,9 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions)
       if (from) shootingStar(from, 0.7)
     }
     sky.update(time)
+    const night = NIGHT.value >= NIGHT_FROM && !reduced
+    const shade = night && (time < eclipseHold || (mouse.over && onMoon(mouse.x, mouse.y)))
+    ECLIPSE.value = Math.min(1, Math.max(0, ECLIPSE.value + (shade ? dt / ECLIPSE_IN : -dt / ECLIPSE_OUT)))
     const since = time - flash.at
     terrain?.flash(flash.x, flash.z, flash.radius, since < 0 || since > 1 ? 0 : Math.min(1, since / 0.08) * (1 - since) ** 2 * 0.9)
     clouds.mist = 1 - Math.min(1, progress / 0.45) ** 2
@@ -211,6 +232,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions)
     },
     setReducedMotion(value) {
       reduced = value
+      if (reduced) ECLIPSE.value = 0
       stage.setAnimating(!reduced)
     },
     setActive(active) {
@@ -221,6 +243,10 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions)
     },
     poke(x, y) {
       if (reduced) return
+      if (NIGHT.value >= NIGHT_FROM && onMoon(x, y)) {
+        eclipseHold = clouds.time + 7
+        return
+      }
       const peak = summit(x, y)?.clone()
       void clouds.coverAt(renderer, x, y).then((cover) => {
         if (disposed) return
@@ -242,6 +268,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions)
     },
     dispose() {
       disposed = true
+      ECLIPSE.value = 0
       removeEventListener('pointermove', onPointer)
       document.documentElement.removeEventListener('pointerleave', onLeave)
       post.dispose()

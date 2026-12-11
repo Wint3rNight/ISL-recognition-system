@@ -6,7 +6,7 @@
 
 import { BufferAttribute, BufferGeometry, Mesh, ShaderMaterial, Vector2, Vector3, type PerspectiveCamera } from 'three'
 
-import { BELT, BELT_PINK, EARTH_SHADOW, MOON_DIR, NIGHT, SKY_HORIZON_AWAY, SKY_HORIZON_SUN, SKY_ZENITH, SUN_COLOR, SUN_DIR } from './look'
+import { BELT, BELT_PINK, EARTH_SHADOW, ECLIPSE, MOON_DIR, NIGHT, SKY_HORIZON_AWAY, SKY_HORIZON_SUN, SKY_ZENITH, SUN_COLOR, SUN_DIR } from './look'
 
 const METEORS = 3 // shooting stars that can be in the sky at once
 const METEOR_LIFE = 0.85 // s, for the head to cross its path
@@ -33,6 +33,7 @@ const fragmentShader = /* glsl */ `
   uniform float uBeltStrength;
   uniform vec3 uMoon;
   uniform float uNight;
+  uniform float uEclipse;
   // shooting stars: where each one's path starts and ends, how far along it the head is (x, 0 to 1) and how bright it
   // is (y, 0 when there's none)
   #define METEORS ${METEORS}
@@ -105,8 +106,13 @@ const fragmentShader = /* glsl */ `
     // the night: stars, fading out low in the sky where the air is thick, and the moon with a soft halo
     if (uNight > 0.0) {
       float toMoon = max(dot(dir, uMoon), 0.0);
-      col += vec3(0.85, 0.9, 1.0) * stars(dir) * uNight * smoothstep(0.005, 0.07, dir.y) * (1.0 - pow(toMoon, 40.0));
-      col += vec3(0.55, 0.65, 0.9) * (pow(toMoon, 2500.0) * 0.3 + pow(toMoon, 120.0) * 0.06) * uNight;
+      // in an eclipse (uEclipse, 0 to 1) the Earth's shadow slides over the moon: eased is how far it has come, cover
+      // how much of the moon it hides (look.ts works out the same). The moon's glow goes, and the stars around it come out.
+      float eased = smoothstep(0.0, 1.0, uEclipse);
+      float cover = smoothstep(0.3, 0.95, eased);
+      col += vec3(0.85, 0.9, 1.0) * stars(dir) * uNight * smoothstep(0.005, 0.07, dir.y) * (1.0 - pow(toMoon, 40.0) * (1.0 - cover));
+      vec3 glow = mix(vec3(0.55, 0.65, 0.9), vec3(0.5, 0.24, 0.16), cover) * (1.0 - 0.8 * cover);
+      col += glow * (pow(toMoon, 2500.0) * 0.3 + pow(toMoon, 120.0) * 0.06) * uNight;
       // the disc (bigger than the real moon, so it reads) with a few darker seas, on axes across it
       vec3 right = normalize(cross(uMoon, vec3(0.0, 1.0, 0.0)));
       vec3 up = cross(right, uMoon);
@@ -117,6 +123,17 @@ const fragmentShader = /* glsl */ `
           + smoothstep(0.4, 0.1, length(m - vec2(0.3, -0.05))) * 0.22
           + smoothstep(0.32, 0.05, length(m - vec2(0.02, -0.5))) * 0.18;
         vec3 moon = vec3(1.0, 0.97, 0.92) * 1.15 * (1.0 - seas) * (1.0 - 0.2 * edge * edge);
+        // the Earth's shadow: a disc almost three moons wide, coming in from the lower left. Inside it the moon is lit
+        // only by sunlight bent through the Earth's air, so it's a dim copper red, darkest toward the shadow's middle.
+        // While part of the moon is still in sunlight the shadowed part looks almost black next to it.
+        if (eased > 0.0) {
+          vec2 centre = mix(vec2(-4.2, -1.2), vec2(-0.35, -0.1), eased);
+          float d = length(m - centre);
+          float shadow = smoothstep(2.7 + 0.3, 2.7 - 0.3, d);
+          vec3 copper = mix(vec3(0.24, 0.05, 0.025), vec3(0.62, 0.25, 0.11), smoothstep(0.9, 2.7, d));
+          copper *= (1.0 - seas * 0.7) * mix(0.3, 1.0, smoothstep(0.8, 1.0, eased));
+          moon = mix(moon, copper, shadow);
+        }
         col = mix(col, moon, smoothstep(1.0, 0.93, edge) * uNight);
       }
       // shooting stars burn up in the air, in front of the moon; low down they fade out like the stars
@@ -161,6 +178,7 @@ export function createSky(): Sky {
       uBeltStrength: BELT,
       uMoon: { value: MOON_DIR },
       uNight: NIGHT,
+      uEclipse: ECLIPSE,
       uMeteorFrom: { value: Array.from({ length: METEORS }, () => new Vector3(0, 1, 0)) },
       uMeteorTo: { value: Array.from({ length: METEORS }, () => new Vector3(0, 1, 0)) },
       uMeteor: { value: Array.from({ length: METEORS }, () => new Vector2()) },

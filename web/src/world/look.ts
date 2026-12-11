@@ -70,6 +70,8 @@ export const SKY_HORIZON_AWAY = new Color()
 export const LIT_ABOVE = { value: -10 }
 export const BELT = { value: 0 }
 export const NIGHT = { value: 0 }
+// how far into a lunar eclipse the moon is, 0 (none) to 1 (fully in the Earth's shadow); set before setEvening()
+export const ECLIPSE = { value: 0 }
 
 // Dusk away from the sun: the Belt of Venus, a pink band low in the sky, over the blue-grey shadow of the Earth itself.
 export const BELT_PINK = new Color('#e9a6b4')
@@ -80,6 +82,14 @@ export const CLOUD_BASE = 4.8
 export const CLOUD_TOP = 7.0
 
 const UP = new Vector3(0, 1, 0)
+
+// how much of the moon the Earth's shadow covers at a point of the eclipse (the sky shader works it out the same way)
+export function eclipseCover(eclipse: number) {
+  return MathUtils.smoothstep(MathUtils.smoothstep(eclipse, 0, 1), 0.3, 0.95)
+}
+// the colour moonlight takes in the Earth's shadow: sunlight that came through the Earth's air, reddened
+const COPPER = new Color('#c0603c')
+const moonlit = new Color()
 
 // turns the moon around the vertical by `degrees`, so it sits at the same place on screen when the camera looks a
 // different way (on tall screens it doesn't look to the side of the range)
@@ -106,6 +116,12 @@ export function setEvening(at: number) {
   } else {
     LIGHT_DIR.copy(MOONLIGHT)
     LIT_ABOVE.value = -10
+    // in an eclipse the moon's light on the world dims and warms a little
+    const cover = eclipseCover(ECLIPSE.value)
+    if (cover > 0) {
+      const strength = (LIGHT_COLOR.r + LIGHT_COLOR.g + LIGHT_COLOR.b) / 3
+      LIGHT_COLOR.lerp(moonlit.copy(COPPER).multiplyScalar(strength), cover * 0.35).multiplyScalar(1 - cover * 0.6)
+    }
   }
   SKY_ZENITH.lerpColors(a.zenith, b.zenith, f)
   SKY_HORIZON_SUN.lerpColors(a.horizonSun, b.horizonSun, f)

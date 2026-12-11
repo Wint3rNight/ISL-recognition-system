@@ -477,6 +477,30 @@
     transform: translateY(0.32em);
     filter: blur(6px);
   }
+  /* the visitor's own word (typed on the home page): smaller when it's long, so it never needs more room than the
+     longest of the headline's own words; a thin blinking caret after it while they're typing */
+  .hero-words > .hero-typed {
+    font-size: calc(var(--fit, 1) * 1em);
+    align-self: baseline;
+  }
+  /* it follows the keys at once, with no wait before it comes in */
+  .hero-words > .hero-typed[data-state='on'] {
+    transition-delay: 0ms;
+  }
+  .hero-caret {
+    display: inline-block;
+    width: 0.06em;
+    height: 0.82em;
+    margin-left: 0.05em;
+    vertical-align: -0.06em;
+    background: currentColor;
+    animation: hero-caret 1.05s steps(1) infinite;
+  }
+  @keyframes hero-caret {
+    50% {
+      opacity: 0;
+    }
+  }
   /* the second button: darker glass, so it reads over the bright horizon too */
   .hero-copy .btn:not(.btn-primary) {
     color: #fff;
