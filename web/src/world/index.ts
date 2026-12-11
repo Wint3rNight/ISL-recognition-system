@@ -234,13 +234,15 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions)
     ECLIPSE.value = Math.min(1, Math.max(0, ECLIPSE.value + (shade ? dt / ECLIPSE_IN : -dt / ECLIPSE_OUT)))
     const since = time - flash.at
     terrain?.flash(flash.x, flash.z, flash.radius, since < 0 || since > 1 ? 0 : Math.min(1, since / 0.08) * (1 - since) ** 2 * 0.9)
-    clouds.mist = 1 - Math.min(1, progress / 0.45) ** 2
     const k = 1 - Math.exp(-dt * 2.5)
     lean.x += (pointer.x - lean.x) * k
     lean.y += (pointer.y - lean.y) * k
     const sway = reduced ? { x: 0, y: 0 } : { x: Math.sin((time * Math.PI * 2) / 23) * 0.02 + lean.x * 0.05, y: Math.sin((time * Math.PI * 2) / 31) * 0.012 - lean.y * 0.03 }
     setEvening(journey)
     rig.set(progress, journey, sway)
+    // the rise's mist thins as the camera climbs; a cloud-wall cut brings its own mist and whiteout
+    clouds.mist = Math.max(1 - Math.min(1, progress / 0.45) ** 2, rig.mist)
+    clouds.white = rig.white
     birds.follow(sway.x, sway.y)
     camera.updateMatrixWorld()
     birds.update(dt, camera, mouse.over ? mouse : null)

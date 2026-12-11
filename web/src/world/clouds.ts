@@ -69,6 +69,7 @@ const marchShader = /* glsl */ `
   uniform float uBase;
   uniform float uTop;
   uniform float uMist;
+  uniform float uWhite;
   uniform vec4 uWakeFrom[${WAKE}]; // each sweep: the camera it came from (xyz) and how strong it is (w, 0 when gone)
   uniform vec4 uWakeA[${WAKE}]; // the beam's direction where the sweep starts (xyz), how far to the cloud tops (w)
   uniform vec4 uWakeB[${WAKE}]; // and where it ends (xyz)
@@ -117,6 +118,20 @@ const marchShader = /* glsl */ `
     vec3 q = p + vec3(0.06, 0.0, 0.015) * uTime;
     float wisp = smoothstep(0.3, 0.95, texture(tNoise, q * 0.9 + vec3(0.0, uTime * 0.015, 0.0)).g);
     return uMist * wisp * wisp * 0.24 * smoothstep(1.7, 0.1, near) * smoothstep(0.02, 0.15, near);
+  }
+
+  // A cloud-wall cut's whiteout: thick cloud all round the camera out to about a kilometre and a half. At uWhite 1
+  // nothing beyond it can be seen. x: how dense it is at p; y: how lit, 0 to 1, so it's lumpy, lighter and darker, and
+  // the lumps stream past as the camera moves through.
+  vec2 whiteAt(vec3 p) {
+    if (uWhite <= 0.0) return vec2(0.0);
+    float near = length(p - uCamera);
+    if (near > 1.5) return vec2(0.0);
+    vec3 q = p + vec3(0.0, uTime * 0.02, 0.0);
+    float lump = texture(tNoise, q * 2.2).g;
+    float shade = texture(tNoise, q * 0.9 + 7.3).b;
+    float d = clamp(uWhite * 1.25 * (0.55 + 0.45 * lump) * smoothstep(1.5, 0.3, near) * smoothstep(0.02, 0.12, near), 0.0, 1.0);
+    return vec2(d, smoothstep(0.25, 0.75, shade * 0.6 + lump * 0.4));
   }
 
   // How much of the wake's light reaches p: for each sweep, by how close p is to the nearest beam in it (the beam
@@ -178,6 +193,11 @@ const marchShader = /* glsl */ `
     } else if (uCamera.y < uBase || uCamera.y > uTop) {
       t1 = -1.0;
     }
+    // the whiteout and the mist are around the camera wherever it is, even above the layer
+    if (uWhite > 0.0 || uMist > 0.0) {
+      t0 = 0.0;
+      t1 = max(t1, 1.7);
+    }
     t1 = min(t1, min(sceneT, MAX_DISTANCE));
     if (t1 <= t0) { gl_FragColor = vec4(0.0); return; }
 
@@ -237,7 +257,8 @@ const marchShader = /* glsl */ `
       float dt = 0.035 + t * 0.05;
       vec3 p = uCamera + dir * min(t + dt * jitter, t1);
       float cloud = density(p, true);
-      float d = max(cloud, mistAt(p));
+      vec2 white = whiteAt(p);
+      float d = max(cloud, max(mistAt(p), white.x));
       if (push > 0.0) d *= 1.0 - push * 0.92 * smoothstep(1.8, 0.25, t);
       if (d <= 0.002) {
         t += dt * 1.7; // empty air: stride on
@@ -260,9 +281,10 @@ const marchShader = /* glsl */ `
       {
         float sigma = d * EXTINCTION;
         float powder = 1.0 - exp(-sigma * 0.6);
-        float h = (p.y - uBase) / (uTop - uBase);
+        float h = clamp((p.y - uBase) / (uTop - uBase), 0.0, 1.0);
         vec3 ambient = mix(uHorizonAway * 0.45, mix(uHorizonSun, uZenith, 0.5) * 0.9, h);
         vec3 lit = uLightColor * sun * phase * 9.0 * mix(0.55, 1.0, powder) + ambient * (0.45 + 0.65 * h);
+        if (white.x > cloud) lit *= 0.45 + 1.1 * white.y; // the whiteout's lumps, lighter and darker
         if ((wakeOn || echoOn) && cloud > 0.002) {
           float wobble = texture(tNoise, p * 0.45).g - 0.5;
           float glow = (wakeOn ? glowAt(p, wobble) : 0.0) + (echoOn ? echoAt(p, wobble) * 2.8 : 0.0);
@@ -383,8 +405,10 @@ export class CloudPass extends Pass {
   private frame = 0
   // the world's clock, in seconds: the clouds drift with it
   time = 0
-  // the first screen's mist around the camera, 1 to 0
+  // the first screen's mist around the camera, 1 to 0 (and the mist streaming past in a cloud-wall cut)
   mist = 0
+  // a cloud-wall cut's whiteout, 0 to 1
+  white = 0
 
   constructor(view: PerspectiveCamera, noise: Texture) {
     super('CloudPass')
@@ -416,6 +440,7 @@ export class CloudPass extends Pass {
         uBase: { value: CLOUD_BASE },
         uTop: { value: CLOUD_TOP },
         uMist: { value: 0 },
+        uWhite: { value: 0 },
         uWakeFrom: { value: Array.from({ length: WAKE }, () => new Vector4()) },
         uWakeA: { value: Array.from({ length: WAKE }, () => new Vector4()) },
         uWakeB: { value: Array.from({ length: WAKE }, () => new Vector4()) },
@@ -602,6 +627,7 @@ export class CloudPass extends Pass {
     u.uTime.value = this.time
     u.uFrame.value = this.frame++
     u.uMist.value = this.mist
+    u.uWhite.value = this.white
     u.uGlow.value.lerpColors(GLOW_DAY, GLOW_NIGHT, NIGHT.value)
     this.dropWake()
     this.updateWake()
